@@ -1,0 +1,14 @@
+[
+ {"Number":0,"Name":"INTEL SSDPEKNW010T8","Size":1024209543168,"Style":"GPT","BusType":"NVMe","Media":"SSD","IsBoot":true,"IsSystem":true,"LargestFree":0,"Serial":"FAKE0000000001B","UniqueId":"eui.0000000000000001","DiskGuid":"{3f2a9c1e-1111-2222-3333-444455556666}",
+  "Partitions":[{"Number":1,"Offset":1048576,"Size":104857600,"Type":"System","FileSystem":"FAT32","GptType":"{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}","FreeSpace":70000000},
+   {"Number":2,"Offset":105906176,"Size":16777216,"Type":"Reserved","GptType":"{e3c9e316-0b5c-4db8-817d-f92df00215ae}"},
+   {"Number":3,"Letter":"C","Offset":122683392,"Size":1023439323136,"Type":"Basic","FileSystem":"NTFS","Label":"Windows","FreeSpace":312345678901},
+   {"Number":4,"Offset":1023562006528,"Size":646000000,"Type":"Recovery","FileSystem":"NTFS","GptType":"{de94bba4-06d1-4d40-a16a-bfd50179d6ac}"}]},
+ {"Number":1,"Name":"Samsung SSD 870 EVO 4TB","Size":4000787030016,"Style":"GPT","BusType":"SATA","Media":"SSD","LargestFree":500107862016,"Serial":"FAKE00000000002","UniqueId":"5000000000000002","DiskGuid":"{a1b2c3d4-0000-0000-0000-000000000000}",
+  "Partitions":[{"Number":1,"Letter":"D","Offset":1048576,"Size":3000000000000,"Type":"Basic","FileSystem":"NTFS","Label":"Data","FreeSpace":1200000000000},
+   {"Number":2,"Offset":3000001048576,"Size":500000000000,"Type":"Unknown","GptType":"{0fc63daf-8483-4772-8e79-3d69d8477de4}"}]},
+ {"Number":2,"Name":"Kingston DataTraveler 3.0","Size":62008590336,"Style":"MBR","BusType":"USB","LargestFree":0,"Serial":"FAKE00000003","UniqueId":"USB-KINGSTON-1","Signature":505290003,"IsReadOnly":true,
+  "Partitions":[{"Number":1,"Letter":"F","Offset":1048576,"Size":62006493184,"Type":"IFS","FileSystem":"exFAT","Label":"PHOTOS","FreeSpace":20000000000,"MbrType":7}]},
+ {"Number":3,"Name":"Msft Virtual Disk","Size":536870912,"Style":"RAW","BusType":"File Backed Virtual","LargestFree":0,"Serial":"","UniqueId":"VHD-1","Partitions":[]},
+ {"Number":4,"Name":"Generic STORAGE DEVICE","Size":0,"Style":"RAW","BusType":"USB","UniqueId":"READER-1","Partitions":[]}
+]

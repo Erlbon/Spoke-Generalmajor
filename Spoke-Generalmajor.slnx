@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Generalmajor.App/Generalmajor.App.csproj" />
+    <Project Path="src/Generalmajor.Engine/Generalmajor.Engine.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Generalmajor.Tests/Generalmajor.Tests.csproj" />
+  </Folder>
+</Solution>
