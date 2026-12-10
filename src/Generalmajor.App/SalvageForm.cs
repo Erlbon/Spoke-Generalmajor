@@ -685,7 +685,12 @@ internal sealed class SalvageForm : ToolForm, IPictures
     private string NewName(string before) => before + cur!.ShortName + "-" + DateTime.Now.ToString("ddMM-HHmm", inv);
 
     /// <summary>Why nothing may be saved there, by the disks as they are now.</summary>
-    private string TargetRefusal(string path) => SalvageTarget.Why(path, cur!, storage.Read(), storage.IsTest ? DriveType.Network : null);
+    private string TargetRefusal(string path)
+    {
+        try { return SalvageTarget.Why(path, cur!, storage.Read(), storage.IsTest ? DriveType.Network : null); }
+        // Disks that cannot be listed cannot be told apart.
+        catch (Exception e) when (e is System.Management.ManagementException or System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException) { return SalvageTarget.Untold; }
+    }
 
     /// <summary>A new folder on the stick, when it has room for the ticked files.</summary>
     private void SetDefaultTarget()
@@ -839,7 +844,10 @@ internal sealed class SalvageForm : ToolForm, IPictures
         }
         var p = cur!;
         if (!p.IsFile) Put(p.Disk, reading, false);
-        if (to.Length > 0 && SalvageTarget.DiskOf(to, storage.Read()) is { } d && (p.IsFile || d.Number != p.Disk.Number)) Put(d, "recovering files onto this disk", true);
+        if (to.Length == 0) return;
+        var disks = patients.Where(x => !x.IsFile).Select(x => x.Disk).ToList();
+        try { disks = [.. storage.Read()]; } catch (Exception e) when (e is System.Management.ManagementException or System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException) { }
+        if (SalvageTarget.DiskOf(to, disks) is { } d && (p.IsFile || d.Number != p.Disk.Number)) Put(d, "recovering files onto this disk", true);
     }
 
     private void ClearNotes()
