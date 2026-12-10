@@ -145,6 +145,25 @@ public sealed record EffigiDisk
     /// <summary>The same, with the layout where there is no serial.</summary>
     public string Identity => Key.StartsWith("model:", StringComparison.Ordinal) ? $"{Key}|layout:{Layout}" : Key;
 
+    /// <summary>For the card: with the partitions as the copy itself reads them.</summary>
+    public Disk Shown => Disk with
+    {
+        Style = Style, DiskGuid = Table.DiskGuid == Guid.Empty ? Disk.DiskGuid : Table.DiskGuid.ToString(), Signature = Style == "MBR" ? Table.Signature : Disk.Signature,
+        Partitions = Parts.Select(p => new Partition
+        {
+            Number = p.Index, Offset = p.Offset, Size = p.Size, Label = p.Name, FileSystem = p.Fs, Type = p.Kind switch { "efi" => "System", "msr" => "Reserved", "recovery" => "Recovery", var k => k },
+        }).ToList(),
+    };
+
+    /// <summary>The words on a piece of the card's bar.</summary>
+    public static string PartText(Partition p)
+    {
+        var k = p.Type switch { "System" => "EFI", "Reserved" => "MSR", "Recovery" => "Recovery", "extended" => "Extended", "dynamic" => "Dynamic", _ => "" };
+        var t = k.Length > 0 ? k : p.Label.Trim() is { Length: > 0 } n && !n.StartsWith("Basic data", StringComparison.OrdinalIgnoreCase) ? n : "Data";
+        if (p.FileSystem.Length > 0 && (k.Length == 0 || !p.FileSystem.StartsWith(k, StringComparison.OrdinalIgnoreCase))) t += " " + p.FileSystem;
+        return t + "  " + Words.Size(p.Size);
+    }
+
     public static IReadOnlyList<EffigiDisk> All(IStorage storage)
     {
         var disks = storage.Read();
