@@ -229,7 +229,10 @@ internal sealed class ViperForm : ToolForm, IPictures
         ViperMake.Back(s.Inner, marked ? Theme.SlateSel : Theme.SlateRise);
         var o = Options(s);
         (o.Chosen, o.Accent, o.Buttons) = (marked, busy ? Theme.Bad : null, [s.Inner]);
-        return s.Card = new(s.Disk.Disk, CardWidth, o);
+        s.Card = new(s.Disk.Disk, CardWidth, o);
+        // Ianitor's card measures the tick box before it has the window's font.
+        if (s.Inner.Controls.OfType<CheckBox>().Any()) s.Card.Height -= 4;
+        return s.Card;
     }
 
     private DiskCard OffCard(State s, string why)
