@@ -6,9 +6,10 @@ namespace Generalmajor.App;
 /// <summary>What the program was started with.</summary>
 internal sealed class Launch(string[] args)
 {
-    private string Value(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : "";
+    /// <summary>The word after a switch, or "".</summary>
+    public string Value(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : "";
 
-    private bool Has(string name) => args.Contains(name);
+    public bool Has(string name) => args.Contains(name);
 
     /// <summary>Which window: disk-general, diskspace, fakecheck, testdisk, unformat, effigi or footgun.</summary>
     public string Tool => Value("--tool") is { Length: > 0 } t ? t : "disk-general";
@@ -39,8 +40,6 @@ internal sealed class Launch(string[] args)
 
     /// <summary>With --render: which of the tool's own pages or states to draw.</summary>
     public string State => Value("--state");
-
-    public bool Flag(string name) => Has(name);
 
     public IStorage Storage => field ??= Fake.Length > 0 ? new FakeStorage(Fake) : new WindowsStorage();
 }
@@ -104,6 +103,12 @@ internal static class Tools
 {
     public static ToolForm Make(Launch launch) => launch.Tool switch
     {
+        "diskspace" => new DiskSpaceForm(launch),
+        "fakecheck" => new LitmusForm(launch),
+        "testdisk" => new TestDiskForm(launch),
+        "unformat" => new SalvageForm(launch),
+        "effigi" => new EffigiForm(launch),
+        "footgun" => new ViperForm(launch),
         _ => new GeneralForm(launch),
     };
 }

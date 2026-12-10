@@ -19,6 +19,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Generalmajor.Engine\Generalmajor.Engine.csproj" />
-    <EmbeddedResource Include="Generalmajor.ico" LogicalName="Generalmajor.ico" />
+    <EmbeddedResource Include="*.ico" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

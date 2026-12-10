@@ -400,6 +400,60 @@ internal class ToolForm : Form
     }
 }
 
+/// <summary>A page that scrolls as one, with a bar at the foot for the footnote and Close.</summary>
+internal sealed class ScrollPage
+{
+    private readonly Form form;
+
+    public Panel Root { get; } = new Canvas { Dock = DockStyle.Fill, BackColor = Theme.Slate, AutoScroll = true };
+
+    public Panel Foot { get; } = new() { Dock = DockStyle.Bottom, Height = 92, BackColor = Theme.Slate };
+
+    public ScrollPage(Form form)
+    {
+        this.form = form;
+        form.Controls.Add(Foot);
+        form.Controls.Add(Root);
+        Root.BringToFront();
+    }
+
+    /// <summary>A column of cards that grows to fit: the page scrolls.</summary>
+    public static FlowLayoutPanel CardList(int y) => new CanvasFlow { Location = new(18, y), FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Theme.Slate, Padding = new(0, 0, 0, 12) };
+
+    /// <summary>The footnote and Close; the first <paramref name="link"/> in the footnote runs <paramref name="onLink"/>.</summary>
+    public RoundButton AddFoot(string credit, string link = "", Action? onLink = null)
+    {
+        Label c;
+        if (link.Length > 0 && onLink is not null && credit.IndexOf(link, StringComparison.Ordinal) is >= 0 and var at)
+        {
+            var l = new LinkLabel
+            {
+                Text = credit, UseMnemonic = false, AutoSize = true, BackColor = Color.Transparent, Font = Theme.Credit, ForeColor = Theme.TextDim, LinkArea = new(at, link.Length), LinkColor = Theme.Amber, ActiveLinkColor = Theme.Amber,
+                VisitedLinkColor = Theme.Amber, LinkBehavior = LinkBehavior.HoverUnderline,
+            };
+            l.LinkClicked += (_, _) => onLink();
+            c = l;
+        }
+        else c = Make.Credit(credit);
+        c.Location = new(22, 10);
+        var close = new RoundButton("Close", 110, 30);
+        close.Click += (_, _) => form.Close();
+        Foot.Controls.AddRange(c, close);
+        void Place()
+        {
+            close.Location = new(Foot.ClientSize.Width - 136, Foot.ClientSize.Height - 42);
+            c.MaximumSize = new(Math.Max(300, Foot.ClientSize.Width - 22 - 136 - 24), 0);
+        }
+        Place();
+        Foot.Resize += (_, _) => Place();
+        // The wheel goes to the focused control (Close): passed on to the page.
+        void Wheel(object? s, MouseEventArgs e) => Root.AutoScrollPosition = new(0, Math.Max(0, -Root.AutoScrollPosition.Y - e.Delta));
+        close.MouseWheel += Wheel;
+        form.MouseWheel += Wheel;
+        return close;
+    }
+}
+
 /// <summary>The questions.</summary>
 internal static class Ask
 {
