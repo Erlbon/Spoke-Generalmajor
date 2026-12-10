@@ -1,0 +1,13 @@
+[
+ {"Number":0,"Name":"WDC WD10EZEX internal (test)","Serial":"WD-WCC6Y1KPL2NE","UniqueId":"FAKE-0","Size":1000204886016,"Style":"GPT","BusType":"SATA","Media":"HDD","Partitions":[{"Number":1,"Letter":"C","Offset":0,"Size":1000204886016}]},
+ {"Number":1,"Name":"IanitorPE stick (test)","Serial":"AA0011223344","UniqueId":"FAKE-1","Size":31914983424,"Style":"MBR","BusType":"USB","Stick":true,"Free":20000000000,"Used":11000000000,"Partitions":[{"Number":1,"Letter":"E","Offset":0,"Size":31914983424}],
+  "Fake":{"RenderOnly":true}},
+ {"Number":3,"Name":"SanDisk Extreme 2TB (test)","Serial":"4C5300012309","UniqueId":"FAKE-3","Size":2000398934016,"Style":"MBR","BusType":"USB","Free":1998800000000,"Used":1500000000,"Partitions":[{"Number":1,"Letter":"F","Offset":0,"Size":2000398934016}],
+  "Fake":{"Real":67108864,"Module":67108864}},
+ {"Number":4,"Name":"Kingston DataTraveler 64GB (test)","Serial":"2117E59AB3C1","UniqueId":"FAKE-4","Size":62742792192,"Style":"MBR","BusType":"USB","Free":62600000000,"Used":142000000,"Partitions":[{"Number":1,"Letter":"G","Offset":0,"Size":62742792192}],
+  "Fake":{"RenderOnly":true}},
+ {"Number":5,"Name":"Small real stick 96 MB (test)","Serial":"SMALL0000096","UniqueId":"FAKE-5","Size":100663296,"Style":"MBR","BusType":"USB","Free":98000000,"Used":2000000,"Partitions":[{"Number":1,"Letter":"T","Offset":0,"Size":100663296}],
+  "Fake":{"Real":100663296}},
+ {"Number":6,"Name":"Fake 512 MB card (test)","Serial":"FAKE00000512","UniqueId":"FAKE-6","Size":536870912,"Style":"MBR","BusType":"SD","Free":530000000,"Used":6000000,"Partitions":[{"Number":1,"Letter":"S","Offset":0,"Size":536870912}],
+  "Fake":{"Real":50331648,"Cache":32}}
+]
