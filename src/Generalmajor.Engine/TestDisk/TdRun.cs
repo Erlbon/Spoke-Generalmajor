@@ -50,7 +50,9 @@ public sealed class TdRun
     {
         const string exe = "testdisk_win.exe";
         var tools = Path.Combine(AppContext.BaseDirectory, "tools");
-        string[] places = [Path.Combine(tools, "testdisk", exe), Path.Combine(tools, exe), Path.Combine(Environment.GetEnvironmentVariable("SystemDrive") + @"\", "Program Files", "TestDisk", exe)];
+        List<string> places = [Path.Combine(tools, "testdisk", exe), Path.Combine(tools, exe)];
+        // The stick's own build. On a PC that folder would hold another one, which may wait for a key for ever.
+        if (Pc.IsPe) places.Add(Path.Combine(Environment.GetEnvironmentVariable("SystemDrive") + @"\", "Program Files", "TestDisk", exe));
         return places.FirstOrDefault(File.Exists) ?? "";
     }
 

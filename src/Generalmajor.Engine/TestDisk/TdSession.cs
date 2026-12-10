@@ -31,7 +31,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
     /// <summary>The table as it was before a write.</summary>
     public sealed record Saved(string Folder, bool CanRestore);
 
-    public const string Missing = "TestDisk (testdisk_win.exe) is not on this PC, so nothing can be searched. Put it in the folder tools\\testdisk beside this program.";
+    public const string Missing = "TestDisk (testdisk_win.exe) is not on this PC, so nothing can be searched. Put Ianitor's build of it in the folder tools\\testdisk beside this program.";
 
     private static readonly string[] searches = ["quick", "deeper"];
     private static readonly string[] stoppable = ["quick", "deeper", "list", "listdeep", "partlist", "bsdry", "deleted", "deletedls", "copyfirst", "copydeep", "copypart", "copydel"];
@@ -165,6 +165,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
         ForgetLooks();
         Guess = Cur is { } d && Why(d).Length == 0 ? TdSectors.TableKind(PartBackup.Target.Of(d)) : "";
         Table = Guess.Length > 0 ? Guess : "gpt";
+        ExactCopy = Cur is { } c && Why(c).Length == 0 ? FindCopy(c) : null;
     }
 
     private void ForgetFiles()
@@ -357,15 +358,13 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
             : on == from.Number ? "Nothing was copied: that folder is on the disk being read. Pick a folder on another disk or on the stick." : "";
     }
 
-    /// <summary>The disk's number is not read again: a copy of it is searched.</summary>
-    public TdCopy? ExactCopy
+    /// <summary>A finished copy of this disk that is here: it can be searched instead.</summary>
+    public TdCopy? ExactCopy { get; private set; }
+
+    private TdCopy? FindCopy(Disk d)
     {
-        get
-        {
-            if (Cur is not { } d || Why(d).Length > 0) return null;
-            var root = storage.IsTest ? Environment.GetEnvironmentVariable("IANITOR_TEST_COPIESROOT") ?? "" : Stick.Letters().FirstOrDefault() is { } l ? l + @":\ianitorpe\copies" : "";
-            return TdCopy.Find(d, Disks.Where(x => Why(x).Length == 0), root);
-        }
+        var root = storage.IsTest ? Environment.GetEnvironmentVariable("IANITOR_TEST_COPIESROOT") ?? "" : Stick.Letters().FirstOrDefault() is { } l ? l + @":\ianitorpe\copies" : "";
+        return TdCopy.Find(d, Disks.Where(x => Why(x).Length == 0), root);
     }
 
     public void SearchCopy(TdCopy copy)
