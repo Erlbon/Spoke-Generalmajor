@@ -177,7 +177,7 @@ internal sealed class DiskCard : Canvas
         if (disk.Partitions.Count == 0) TextRenderer.DrawText(g, "Empty", font, new Rectangle(4, 0, w - 8, h), Theme.TextDim, flags);
         foreach (var (offset, size, p) in disk.Segments())
         {
-            var (x, pw) = ((int)(offset * scale), Math.Max(2, (int)(size * scale)));
+            var (x, pw) = ((int)Math.Round(offset * scale), Math.Max(2, (int)Math.Round(size * scale)));
             if (p is not null)
             {
                 var colour = off ? Theme.TextFaint : PartColour(p);
