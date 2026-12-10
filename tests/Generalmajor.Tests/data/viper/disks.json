@@ -1,0 +1,185 @@
+[
+ {
+  "Number": 0,
+  "Model": "Samsung SSD 980 1TB (test)",
+  "Serial": "S64ANS0R123456",
+  "Size": 67108864,
+  "Bus": "NVMe",
+  "Media": "SSD",
+  "Style": "GPT",
+  "Target": "out\\fake0.bin",
+  "Methods": [
+   "nvme-sanitize-crypto",
+   "nvme-sanitize-block",
+   "nvme-format-crypto",
+   "nvme-format-erase"
+  ],
+  "Partitions": [
+   {
+    "Number": 1,
+    "Letter": "",
+    "Size": 4194304,
+    "Offset": 1048576,
+    "Type": "System",
+    "FileSystem": "FAT32",
+    "Label": ""
+   },
+   {
+    "Number": 2,
+    "Letter": "C",
+    "Size": 52428800,
+    "Offset": 5242880,
+    "Type": "Basic",
+    "FileSystem": "NTFS",
+    "Label": "Windows"
+   },
+   {
+    "Number": 3,
+    "Letter": "",
+    "Size": 7340032,
+    "Offset": 58720256,
+    "Type": "Recovery",
+    "FileSystem": "NTFS",
+    "Label": ""
+   }
+  ],
+  "Windows": [
+   {
+    "Letter": "C",
+    "ComputerName": "SHOP-PC-07"
+   }
+  ],
+  "Name": "Samsung SSD 980 1TB (test)",
+  "BusType": "NVMe",
+  "Stick": false
+ },
+ {
+  "Number": 1,
+  "Model": "SanDisk Ultra (test)",
+  "Serial": "4C530001230908117463",
+  "Size": 62277025792,
+  "Bus": "USB",
+  "Media": "Unspecified",
+  "Style": "MBR",
+  "Target": "",
+  "Partitions": [
+   {
+    "Number": 1,
+    "Letter": "D",
+    "Size": 62276000000,
+    "Type": "IFS",
+    "FileSystem": "NTFS",
+    "Label": "IANITOR"
+   }
+  ],
+  "Refuse": [
+   "This is the IanitorPE stick."
+  ],
+  "Name": "SanDisk Ultra (test)",
+  "BusType": "USB",
+  "Stick": true
+ },
+ {
+  "Number": 2,
+  "Model": "WDC WD10EZEX-08WN4A0 (test)",
+  "Serial": "WD-WCC6Y1KPL2NE",
+  "Size": 67108864,
+  "Bus": "SATA",
+  "Media": "HDD",
+  "Style": "MBR",
+  "Target": "out\\fake2.bin",
+  "Partitions": [
+   {
+    "Number": 1,
+    "Letter": "E",
+    "Size": 65011712,
+    "Offset": 1048576,
+    "Type": "IFS",
+    "FileSystem": "NTFS",
+    "Label": "Photos"
+   }
+  ],
+  "Hpa": {
+   "User": 131072,
+   "Native": 155648
+  },
+  "Name": "WDC WD10EZEX-08WN4A0 (test)",
+  "BusType": "SATA",
+  "Stick": false
+ },
+ {
+  "Number": 3,
+  "Model": "CT500MX500SSD1 (test)",
+  "Serial": "2117E59AB3C1",
+  "Size": 67108864,
+  "Bus": "SATA",
+  "Media": "SSD",
+  "Style": "GPT",
+  "Target": "out\\fake3.bin",
+  "Methods": [
+   "ata-secure-enhanced",
+   "ata-secure"
+  ],
+  "Blocked": {
+   "ata-secure-enhanced": "frozen",
+   "ata-secure": "frozen"
+  },
+  "Frozen": true,
+  "Partitions": [
+   {
+    "Number": 1,
+    "Letter": "F",
+    "Size": 65011712,
+    "Offset": 1048576,
+    "Type": "Basic",
+    "FileSystem": "NTFS",
+    "Label": "Games"
+   }
+  ],
+  "Name": "CT500MX500SSD1 (test)",
+  "BusType": "SATA",
+  "Stick": false
+ },
+ {
+  "Number": 4,
+  "Model": "Samsung PSSD T7 (test)",
+  "Serial": "",
+  "Size": 67108864,
+  "Bus": "USB",
+  "Media": "SSD",
+  "Style": "GPT",
+  "Target": "out\\fake4.bin",
+  "Partitions": [
+   {
+    "Number": 1,
+    "Letter": "G",
+    "Size": 65011712,
+    "Offset": 1048576,
+    "Type": "Basic",
+    "FileSystem": "exFAT",
+    "Label": "T7"
+   }
+  ],
+  "Name": "Samsung PSSD T7 (test)",
+  "BusType": "USB",
+  "Stick": false
+ },
+ {
+  "Number": 5,
+  "Model": "KINGSTON SNV2S500G (test)",
+  "Serial": "50026B7686A1B2C3",
+  "Size": 67108864,
+  "Bus": "NVMe",
+  "Media": "SSD",
+  "Style": "GPT",
+  "Target": "out\\fake5.bin",
+  "Methods": [
+   "nvme-sanitize-crypto"
+  ],
+  "FakeRefuse": true,
+  "Partitions": [],
+  "Name": "KINGSTON SNV2S500G (test)",
+  "BusType": "NVMe",
+  "Stick": false
+ }
+]
