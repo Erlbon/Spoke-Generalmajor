@@ -1,0 +1,1 @@
+{"state": "done", "phase": "", "done": 0, "total": 0, "pct": 100, "eta_s": null, "rate": 0, "message": "559 files found", "result": {"partitions": [{"key": "206848", "label": "NTFS at 117 MB"}], "files": 559, "tree": "x.tree", "seconds": 2.1, "bad_blocks": 2}, "bad_blocks": 2, "updated": "2026-12-03T10:12:44"}

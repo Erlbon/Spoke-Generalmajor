@@ -1,0 +1,1 @@
+{"state": "running", "phase": "scan", "done": 225444888576, "total": 536870912000, "pct": 41.99, "eta_s": 2110.4, "rate": 147000000, "message": "215 000 of 512 000 MB read", "result": null, "bad_blocks": 0, "updated": "2026-12-03T10:12:44"}
