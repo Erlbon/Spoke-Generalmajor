@@ -1,0 +1,8 @@
+[1,2,{"progname":"gdu","progver":"ianitor","ianitor_source":"walk","ianitor_types":{".mkv":[2147483648,1],".pdf":[4000000,30],".docx":[2097152,1],"":[5000,3],"*":[300,1]}},
+[{"name":"D:\\","mtime":1},
+{"name":"movie.mkv","asize":2147483648,"dsize":2147483648,"mtime":1},
+[{"name":"Docs","mtime":1},
+{"name":"a.pdf","asize":3145728,"dsize":3145728,"mtime":1},
+{"name":"<small files>","asize":900000,"dsize":900000,"ianitor_lump":true,"count":40},
+[{"name":"Old","mtime":1},
+{"name":"z.docx","asize":2097152,"dsize":2097152,"mtime":1}]]]]

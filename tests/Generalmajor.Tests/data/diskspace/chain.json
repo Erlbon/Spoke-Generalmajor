@@ -1,0 +1,13 @@
+[1,2,{"progname":"gdu","progver":"v6.0.0","timestamp":1},
+[{"name":"E:\\","gdu_asize":6494879744,"gdu_dsize":6494879744,"items":7,"mtime":1},
+[{"name":"Games","gdu_asize":5373952000,"gdu_dsize":5373952000,"items":3,"mtime":1},
+[{"name":"Steam","gdu_asize":5373952000,"gdu_dsize":5373952000,"items":3,"mtime":1},
+[{"name":"steamapps","gdu_asize":5373952000,"gdu_dsize":5373952000,"items":3,"mtime":1},
+{"name":"world.pak","asize":3221225472,"dsize":3221225472,"mtime":1},
+{"name":"model.safetensors","asize":2147483648,"dsize":2147483648,"mtime":1},
+{"name":"README","asize":5242880,"dsize":5242880,"mtime":1}]]],
+[{"name":"Data","gdu_asize":1120927744,"gdu_dsize":1120927744,"items":4,"mtime":1},
+{"name":"old.iso","asize":1073741824,"dsize":1073741824,"mtime":1},
+{"name":"lib.pdb","asize":41943040,"dsize":41943040,"mtime":1},
+{"name":"page.html","asize":2097152,"dsize":2097152,"mtime":1},
+{"name":"odd.qqq","asize":3145728,"dsize":3145728,"mtime":1}]]]
