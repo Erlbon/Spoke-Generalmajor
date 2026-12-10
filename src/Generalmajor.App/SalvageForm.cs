@@ -879,7 +879,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
         {
             SalvagePatient? pick = int.TryParse(launch.Select.Split(':')[0], out var n) ? Numbered(n) : null;
             if (state switch { "smartwarn" => "smart", "ssd" => "ssd", "nonntfs" => "exfat", _ => "" } is { Length: > 0 } serial) pick = patients.First(p => p.Disk.Serial == serial);
-            cur = pick ?? cur ?? patients.First(p => p.Why.Length == 0);
+            cur = pick ?? cur ?? patients.FirstOrDefault(p => p.Why.Length == 0);
             folded = state != "list";
             Reset();
             if (launch.Value("--tree") is { Length: > 0 } file && state is "found" or "filtered" or "restoring" or "restored" or "photorec")
