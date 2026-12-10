@@ -119,7 +119,6 @@ public sealed class LitmusJob(LitmusWork work, LitmusDrive drive, IStorage stora
     public string Typed { get; init; } = "";
 
     public long FileBytes { get; init; } = 1 << 30;
-    public long FillLimit { get; init; }
 
     /// <summary>A test's pretend look at the PC's disks.</summary>
     internal LitmusDiskMap? Look { get; init; }
@@ -150,36 +149,40 @@ public sealed class LitmusJob(LitmusWork work, LitmusDrive drive, IStorage stora
 
     public LitmusStatus Run()
     {
-        var d = drive.Disk;
-        var noted = false;
         (string State, string Message) end;
-        try
-        {
-            foreach (var dir in new[] { Path.GetDirectoryName(LogPath), Path.GetDirectoryName(JournalPath) }) if (dir is { Length: > 0 }) Directory.CreateDirectory(dir);
-            Log($"start: {work} on disk {d.Number} ({d.Model})");
-            if (storage.IsTest && !hands.Pretend) throw new LitmusRefusal("a test job without a test file never goes to a real disk.");
-            // Before the note and after it: two tools that start at once both see each other, and both stop.
-            Free(d);
-            try { InUse.Set("fakecheck", d, Doing, true); noted = true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("could not write the in-use note: " + e.Message); }
-            Free(d);
-            if (!hands.Pretend)
-            {
-                Phase("Checking it is the same drive");
-                if (Litmus.SameDrive(storage, drive, isPe, Look) is { Length: > 0 } why) throw new LitmusRefusal(why);
-            }
-            else if (drive.Refuse.Count > 0) throw new LitmusRefusal(drive.Refuse[0]);
-            end = work switch { LitmusWork.Probe => DoProbe(d), LitmusWork.Fill => DoFill(d), LitmusWork.Fix => DoFix(d), _ => DoRestore(d) };
-        }
-        catch (LitmusRefusal e) { end = ("failed", (e.Message.StartsWith("a test job", StringComparison.Ordinal) ? "Nothing was written: " : "Nothing was written. ") + e.Message); }
+        try { end = Go(drive.Disk); }
+        catch (LitmusRefusal e) { end = ("failed", "Nothing was written. " + e.Message); }
         catch (Exception e)
         {
             Log("ERROR: " + e);
             end = ("failed", "The check stopped on an error: " + e.Message + (LogPath.Length > 0 ? $" (log: {LogPath})" : ""));
         }
-        finally { if (noted) InUse.Clear("fakecheck", d.Number); }
         Log($"end: {end.State}: {end.Message}");
         Say(s => s with { State = end.State, Message = end.Message, Percent = 100 });
         return status;
+    }
+
+    private (string State, string Message) Go(Disk d)
+    {
+        foreach (var dir in new[] { Path.GetDirectoryName(LogPath), Path.GetDirectoryName(JournalPath) }) if (dir is { Length: > 0 }) Directory.CreateDirectory(dir);
+        Log($"start: {work} on disk {d.Number} ({d.Model})");
+        if (storage.IsTest && !hands.Pretend) return ("failed", "Nothing was written: a test job without a test file never goes to a real disk.");
+        // Before the note and after it: two tools that start at once both see each other, and both stop.
+        Free(d);
+        var noted = false;
+        try { InUse.Set("fakecheck", d, Doing, true); noted = true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("could not write the in-use note: " + e.Message); }
+        try
+        {
+            Free(d);
+            if (drive.Refuse.Count > 0) throw new LitmusRefusal(drive.Refuse[0]);
+            if (!hands.Pretend)
+            {
+                Phase("Checking it is the same drive");
+                if (Litmus.SameDrive(storage, drive, isPe, Look) is { Length: > 0 } why) throw new LitmusRefusal(why);
+            }
+            return work switch { LitmusWork.Probe => DoProbe(d), LitmusWork.Fill => DoFill(d), LitmusWork.Fix => DoFix(d), _ => DoRestore(d) };
+        }
+        finally { if (noted) InUse.Clear("fakecheck", d.Number); }
     }
 
     private static void Free(Disk d)
@@ -230,7 +233,7 @@ public sealed class LitmusJob(LitmusWork work, LitmusDrive drive, IStorage stora
         LitmusFillResult r;
         using (var store = hands.Store(d, drive.Letter))
         {
-            r = LitmusFill.Run(store, FileBytes, limit: FillLimit, stop: stop.Token, progress: p => Say(s => s with
+            r = LitmusFill.Run(store, FileBytes, stop: stop.Token, progress: p => Say(s => s with
             {
                 Phase = p.Writing ? "Writing and checking" : "Reading everything back", Percent = p.Of > 0 ? (int)(100 * p.Done / p.Of) : 0, WriteMBs = Math.Round(p.WriteMBs, 1), ReadMBs = Math.Round(p.ReadMBs, 1),
                 Message = $"{Litmus.Size(p.Done)} of {Litmus.Size(p.Of)}",
