@@ -29,5 +29,6 @@ WinDirStat   WinDirStat 2.9.3, GPL 3 or later, unchanged. Licence: licenses\wind
 
 pack         zstd 1.6.0, BSD 3-Clause, and xz 5.8.5, 0BSD: the authors' own Windows programs, unchanged. Licences: licenses\pack.
 
-Whoever gives these programs to others gives the source of the GPL and LGPL ones too: put the source archives above
-beside the release.
+The source of testdisk and ewf as they were built, with the MSYS2 runtime's, is in one archive beside each release of
+Generalmajor: Spoke-Generalmajor-<version>-tools-source.zip. Whoever gives these programs to others gives the source of
+the GPL and LGPL ones too: pass that archive on with them, and the other archives above.

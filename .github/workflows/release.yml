@@ -1,0 +1,38 @@
+# A release, built by GitHub from the tagged source: pushing the tag v0.1.0 makes release 0.1.0. Nothing else builds here.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: The tag is the version in Directory.Build.props
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, but the version is $version." }
+      - run: dotnet test tests/Generalmajor.Tests -c Release
+      - name: NSIS, for the setup
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+      - name: Pack
+        shell: pwsh
+        run: ./pack.ps1
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem release -File).FullName --verify-tag --title "Generalmajor $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes-file RELEASE-NOTES.md
+          if ($LASTEXITCODE -ne 0) { throw "gh failed ($LASTEXITCODE)" }

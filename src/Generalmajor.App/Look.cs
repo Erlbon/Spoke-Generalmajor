@@ -134,6 +134,7 @@ internal static class Icons
             case "flag": L(3.5f, 1.5f, 3.5f, 14.5f); g.FillPolygon(br, [new(3.5f, 2), new(13, 5), new PointF(3.5f, 8.5f)]); break;
             case "delete": R(3.5f, 5, 9, 9.5f); L(2, 4, 14, 4); L(6, 2, 10, 2); L(6.5f, 7.5f, 6.5f, 12); L(9.5f, 7.5f, 9.5f, 12); break;
             case "close": L(3.5f, 3.5f, 12.5f, 12.5f); L(12.5f, 3.5f, 3.5f, 12.5f); break;
+            case "send": R(1.5f, 3.5f, 13, 9); g.DrawLines(pen, [new(1.5f, 4), new(8, 9), new PointF(14.5f, 4)]); break;
             case "save": R(2, 2, 12, 12); R(5, 2, 6, 4); R(4.5f, 9, 7, 5); break;
             case "disk": R(1.5f, 4, 13, 8); g.FillEllipse(br, 11, 7, 2, 2); L(3.5f, 8, 8, 8); break;
             case "warn": g.DrawPolygon(pen, [new(8, 1.5f), new(15, 14.5f), new PointF(1, 14.5f)]); L(8, 6, 8, 10); g.FillEllipse(br, 7.2f, 11.4f, 1.6f, 1.6f); break;

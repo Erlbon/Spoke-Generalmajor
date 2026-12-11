@@ -2,13 +2,14 @@ using Generalmajor.Engine;
 
 namespace Generalmajor.App;
 
-/// <summary>Disk Generalmajor: the two pages.</summary>
+/// <summary>Disk Generalmajor: its pages, and About.</summary>
 internal sealed class GeneralForm : ToolForm
 {
     private readonly Launch launch;
     private readonly Dictionary<string, RoundButton> tabs = [];
     private readonly Dictionary<string, Control> pages = [];
-    private readonly System.Windows.Forms.Timer themeTimer = new() { Interval = 2000 };
+    private readonly System.Windows.Forms.Timer themeTimer = new() { Interval = 2000 }, iconTimer = new() { Interval = 1000 };
+    private readonly WindowIcon icon = new();
     private string current;
 
     public DisksPanel Disks { get; private set; } = null!;
@@ -16,7 +17,7 @@ internal sealed class GeneralForm : ToolForm
     public GeneralForm(Launch launch) : base("Disk Generalmajor", 760, Math.Max(600, Math.Min(960, (Screen.PrimaryScreen?.WorkingArea.Height ?? 1040) - 56)))
     {
         this.launch = launch;
-        current = launch.Tab == "Health" ? "Health" : "Disks";
+        current = launch.Tab is "Health" or "About" ? launch.Tab : "Disks";
         MinimumSize = new(640, 480);
         Build(launch.Disk, launch.Key);
         // Roda's theme picked anew: the same pages in its colours.
@@ -29,14 +30,21 @@ internal sealed class GeneralForm : ToolForm
             Build(-1, "");
             Disks.Choose(disk, part);
         };
-        if (!OffScreen) themeTimer.Start();
+        // The icon follows Windows' light or dark setting, within a second.
+        HandleCreated += (_, _) => icon.Follow(this, again: true);
+        iconTimer.Tick += (_, _) => icon.Follow(this);
+        if (!OffScreen) (themeTimer.Enabled, iconTimer.Enabled) = (true, true);
         FormClosing += (_, e) =>
         {
             if (!Disks.Busy) return;
             e.Cancel = true;
             Disks.Say("The change is still running. Wait until it has finished.", false);
         };
-        FormClosed += (_, _) => themeTimer.Dispose();
+        FormClosed += (_, _) =>
+        {
+            themeTimer.Dispose();
+            iconTimer.Dispose();
+        };
     }
 
     private void Build(int disk, string key)
@@ -46,9 +54,9 @@ internal sealed class GeneralForm : ToolForm
         Controls.AddRange(strip, content);
         content.BringToFront();
         Disks = new(this, launch.Storage, disk, key, launch.From);
-        (pages["Disks"], pages["Health"]) = (Disks, new HealthPanel(this, launch.Storage));
-        content.Controls.AddRange(pages["Disks"], pages["Health"]);
-        foreach (var (name, text, x) in new[] { ("Disks", "Disks", 12), ("Health", "Disk health", 148) })
+        (pages["Disks"], pages["Health"], pages["About"]) = (Disks, new HealthPanel(this, launch.Storage), new AboutPanel());
+        content.Controls.AddRange(pages["Disks"], pages["Health"], pages["About"]);
+        foreach (var (name, text, x) in new[] { ("Disks", "Disks", 12), ("Health", "Disk health", 148), ("About", "About", 284) })
         {
             var b = new RoundButton(text, 130, 32) { Location = new(x, 6), Edge = null };
             b.Click += (_, _) => ShowPage(name);

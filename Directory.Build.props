@@ -10,4 +10,8 @@
     <Product>Spoke-Generalmajor</Product>
     <Copyright>Copyright 2026 the Spoke-Generalmajor contributors</Copyright>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Shown in About. In universal time, so that it does not depend on where it is built. -->
+    <AssemblyMetadata Include="BuildDate" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-dd'))" />
+  </ItemGroup>
 </Project>

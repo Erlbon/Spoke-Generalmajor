@@ -481,3 +481,6 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
+
+# The source archive of the tools built here: it goes beside a release, not into git.
+tools-source/

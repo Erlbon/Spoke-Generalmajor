@@ -2,7 +2,7 @@
 
 Disk Generalmajor and its tools for [Roda](https://github.com/Erlbon/Roda): the disks and partitions of a PC, in one program. Like every Roda Spoke, it has a repository and a licence of its own: Apache 2.0.
 
-`Generalmajor.exe` is one self-contained file for 64-bit Windows 10 or 11; the PC needs no .NET.
+`Generalmajor.exe` is one self-contained file for 64-bit Windows 10 or 11; the PC needs no .NET. A release has a setup, `GeneralmajorSetup`, which installs it for you alone without administrator, and a zip; Roda's Spoke manager knows both.
 
 **It can erase disks.** It opens without administrator rights and can then only look. *Restart as administrator* turns the changing buttons on. Anything that could lose data asks you to type the disk or drive first, and the partition table is saved before it is changed.
 
@@ -54,6 +54,8 @@ dotnet publish src\Generalmajor.App\Generalmajor.App.csproj -c Release -o publis
 ```
 
 The first publish downloads the programs for `tools` (about 40 MB); `-p:NoBundle=true` leaves them out.
+
+`pack.ps1` makes a release's files in `release`: the zip, the setup (with [NSIS](https://nsis.sourceforge.io)) and `SHA256SUMS`. Pushing a tag such as `v0.1.0` has GitHub do the same and publish them, with `RELEASE-NOTES.md`. The source of the two programs built for Generalmajor, TestDisk and libewf, goes beside each release as `Spoke-Generalmajor-<version>-tools-source.zip` (made by hand: `tools-source` here, not in git).
 
 The tests use pretend disks and ordinary files; they never open a disk. Those named `With_the_programs_...` run the real qemu-img, zstd, xz and libewf's, from `publish\tools` or the folder in the environment variable `GENERALMAJOR_TOOLS`; without them they pass without testing anything. `Generalmajor.exe --fake tests\Generalmajor.Tests\data\disks.json` opens the window on pretend disks, and `--render <file.png>` with it draws the window without showing it.
 
