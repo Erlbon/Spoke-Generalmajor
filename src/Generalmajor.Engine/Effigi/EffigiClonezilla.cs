@@ -147,7 +147,12 @@ public static partial class EffigiClonezilla
             if (part.Packed.Length == 0) Partclone(files);
             else EffigiTools.Unpack(files, part.Packed, s => { Partclone(s); return true; }, stop);
         }
-        catch (IOException e) { throw new IOException($"the image of {part.Dev} ({Path.GetFileName(part.Files[0])}): {(e is EndOfStreamException ? "it ends early" : e.Message.TrimEnd('.'))}", e); }
+        catch (IOException e)
+        {
+            // A stop ends the program that unpacks: then the image only seems to end early.
+            stop.ThrowIfCancellationRequested();
+            throw new IOException($"the image of {part.Dev} ({Path.GetFileName(part.Files[0])}): {(e is EndOfStreamException ? "it ends early" : e.Message.TrimEnd('.'))}", e);
+        }
 
         void Partclone(Stream s)
         {
