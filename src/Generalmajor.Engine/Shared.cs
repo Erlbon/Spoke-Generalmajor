@@ -18,8 +18,19 @@ public static class Pc
         }
     }
 
-    /// <summary>IanitorPE runs from X:.</summary>
-    public static bool IsPe => string.Equals(Environment.GetEnvironmentVariable("SystemDrive"), "X:", StringComparison.OrdinalIgnoreCase);
+    /// <summary>This is the rescue stick's Windows. It decides which disks may be written, so the environment is never asked; anything that cannot be read counts as no.</summary>
+    public static bool IsPe { get; } = LooksLive();
+
+    private static bool LooksLive()
+    {
+        try
+        {
+            using var control = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control");
+            using var mini = control?.OpenSubKey("MiniNT");
+            return WipeTarget.IsLive(mini is not null, control?.GetValue("SystemStartOptions") as string ?? "", Environment.SystemDirectory);
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or IOException or UnauthorizedAccessException) { return false; }
+    }
 
     /// <summary>Where logs go: the rescue stick's own folder when one is plugged in, else this program's.</summary>
     public static string LogDir

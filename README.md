@@ -20,7 +20,7 @@ The main window opens the others with the disk you chose.
 
 ## What it refuses
 
-As in Ianitor, where each tool comes from: outside the rescue stick (IanitorPE), Viper wipes only virtual disks, Litmus tests only virtual disks, TestDisk-I writes only to image files, and Salvage scans only image files.
+As in Ianitor, where each tool comes from: outside the rescue stick (IanitorPE), Viper wipes and Effigi copies only onto virtual disks (or, for Effigi, into image files), Litmus tests only virtual disks, TestDisk-I writes only to image files, and Salvage scans only image files.
 
 ## Other programs it uses
 

@@ -56,15 +56,7 @@ internal sealed partial class WipeTarget
 
         private const string Control = @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control";
 
-        private static bool Live()
-        {
-            try
-            {
-                using var mini = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\MiniNT");
-                return IsLive(mini is not null, Registry.GetValue(Control, "SystemStartOptions", null) as string ?? "", Environment.SystemDirectory);
-            }
-            catch (Exception e) when (e is System.Security.SecurityException or IOException or UnauthorizedAccessException) { return false; }
-        }
+        private static bool Live() => Pc.IsPe;
 
         public (Surroundings Around, IReadOnlyList<(Disk Disk, string PartsFailed)> Disks) Look()
         {
