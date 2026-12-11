@@ -280,17 +280,40 @@ public sealed class WindowsStorage : IStorage
         try { foreach (var p in Query("SELECT * FROM MSFT_StorageSetting")) Call(p, "UpdateHostStorageCache"); } catch (Exception e) when (e is StorageException or ManagementException) { }
     }
 
-    public void SetOffline(int disk, bool offline) => Call(DiskObject(disk), offline ? "Offline" : "Online");
+    public void SetOffline(int disk, bool offline)
+    {
+        if (offline) Flush(disk);
+        Call(DiskObject(disk), offline ? "Offline" : "Online");
+    }
 
-    public void SetReadOnly(int disk, bool readOnly) => Call(DiskObject(disk), "SetAttributes", ("IsReadOnly", readOnly));
+    public void SetReadOnly(int disk, bool readOnly)
+    {
+        if (readOnly) Flush(disk);
+        Call(DiskObject(disk), "SetAttributes", ("IsReadOnly", readOnly));
+    }
+
+    /// <summary>Has Windows write what it still holds back in memory: else files copied a moment ago are lost, also from a table put back later.</summary>
+    private void Flush(int disk)
+    {
+        foreach (var letter in Again(disk)?.Letters ?? [])
+            try
+            {
+                using var h = RawDisk.OpenWrite($@"\\.\{letter}:");
+                RandomAccess.FlushToDisk(h);
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException or NotSupportedException) { }
+    }
 
     public void Initialise(int disk, bool gpt) => Call(DiskObject(disk), "Initialize", ("PartitionStyle", (ushort)(gpt ? 2 : 1)));
 
     public void NewPartition(int disk)
     {
-        var r = Call(DiskObject(disk), "CreatePartition", ("UseMaximumSize", true), ("AssignDriveLetter", true));
+        var r = Call(DiskObject(disk), "CreatePartition", ("UseMaximumSize", true));
         if (r["CreatedPartition"] is not ManagementBaseObject made) throw new StorageException("The partition was made, but Windows did not say which it is. Press Refresh.");
-        Format(disk, Get<int>(made, "PartitionNumber"), "NTFS", "");
+        var part = Get<int>(made, "PartitionNumber");
+        Format(disk, part, "NTFS", "");
+        // Only now: at the letter of an unformatted partition, Windows asks whether to format it.
+        if (Again(disk)?.Partitions.FirstOrDefault(p => p.Number == part) is { Letter: "" }) SetLetter(disk, part, "", null);
     }
 
     public void SetLetter(int disk, int partition, string oldLetter, string? letter)
@@ -322,5 +345,9 @@ public sealed class WindowsStorage : IStorage
 
     public void SetActive(int disk, int partition) => Call(PartObject(disk, partition), "SetAttributes", ("IsActive", true));
 
-    public void Delete(int disk, int partition) => Call(PartObject(disk, partition), "DeleteObject");
+    public void Delete(int disk, int partition)
+    {
+        Flush(disk);
+        Call(PartObject(disk, partition), "DeleteObject");
+    }
 }

@@ -7,7 +7,7 @@ public sealed class SalvageTests : IDisposable
 {
     private readonly string dir = Directory.CreateTempSubdirectory("generalmajor-salvage").FullName;
 
-    public SalvageTests() => Environment.SetEnvironmentVariable("IANITOR_INUSE_DIR", Path.Combine(Path.GetTempPath(), "generalmajor-test-inuse"));
+    public SalvageTests() => Environment.SetEnvironmentVariable("IANITOR_INUSE_DIR", Path.Combine(AppContext.BaseDirectory, "test-inuse"));
 
     public void Dispose() { try { Directory.Delete(dir, true); } catch (IOException) { } }
 
@@ -522,4 +522,16 @@ public sealed class SalvageTests : IDisposable
 
     [Fact]
     public void A_picture_never_runs_anything() => Assert.Equal((2, 37, false), (SalvagePhotoRec.Sample(2, 37).Part, SalvagePhotoRec.Sample(2, 37).Found, SalvagePhotoRec.Sample(2, 37).Stopped));
+
+    [Fact]
+    public void Files_of_nothing_but_zeros_are_counted()
+    {
+        Write(@"zeros\a\empty.txt");
+        Write(@"zeros\a\words.txt", "words");
+        Write(@"zeros\one.bin", "\0");
+        Write(@"zeros\a\long.bin", new string('\0', 200_000));
+        Write(@"zeros\a\ends.bin", new string('\0', 200_000) + "x");
+        Assert.Equal(2, RestoreResult.Zeros(Path.Combine(dir, "zeros")));
+        Assert.Equal(0, RestoreResult.Zeros(Path.Combine(dir, "not here")));
+    }
 }

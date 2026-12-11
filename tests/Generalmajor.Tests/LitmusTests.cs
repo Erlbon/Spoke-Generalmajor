@@ -10,7 +10,7 @@ public sealed class LitmusTests : IDisposable
     private readonly string dir = Directory.CreateTempSubdirectory("generalmajor-litmus-test").FullName;
     private readonly FakeStorage fake = new(Path.Combine(AppContext.BaseDirectory, "data", "litmus", "drives.json"));
 
-    public LitmusTests() => Environment.SetEnvironmentVariable("IANITOR_INUSE_DIR", Path.Combine(Path.GetTempPath(), "generalmajor-test-inuse"));
+    public LitmusTests() => Environment.SetEnvironmentVariable("IANITOR_INUSE_DIR", Path.Combine(AppContext.BaseDirectory, "test-inuse"));
 
     public void Dispose() { try { Directory.Delete(dir, true); } catch (IOException) { } }
 

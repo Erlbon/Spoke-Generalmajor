@@ -163,7 +163,15 @@ public static class InUse
     {
         Directory.CreateDirectory(Dir);
         File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(value));
-        File.Move(file + ".tmp", file, true);
+        Again(() => File.Move(file + ".tmp", file, true));
+    }
+
+    /// <summary>Another window may be reading the note this very moment.</summary>
+    private static void Again(Action work)
+    {
+        for (var i = 0; ; i++)
+            try { work(); return; }
+            catch (Exception e) when (i < 20 && e is (IOException or UnauthorizedAccessException)) { Thread.Sleep(15); }
     }
 
     public static void Set(string tool, Disk disk, string doing, bool writes, int pid = 0) =>
@@ -174,14 +182,19 @@ public static class InUse
         var f = FileOf(tool, number);
         try
         {
-            if (File.Exists(f) && Parse(f)?.Pid == (pid == 0 ? Environment.ProcessId : pid)) File.Delete(f);
+            if (File.Exists(f) && Parse(f)?.Pid == (pid == 0 ? Environment.ProcessId : pid)) Again(() => File.Delete(f));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private static Note? Parse(string file)
     {
-        try { return JsonSerializer.Deserialize<Note>(File.ReadAllText(file)); } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
+        try
+        {
+            using var s = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            return JsonSerializer.Deserialize<Note>(s.ReadToEnd());
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
     private static bool Alive(Note n)

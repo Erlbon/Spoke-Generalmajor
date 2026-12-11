@@ -19,8 +19,8 @@ public sealed class EffigiTests : IDisposable
 
     public EffigiTests()
     {
-        Environment.SetEnvironmentVariable("GENERALMAJOR_LOGS", Path.Combine(Path.GetTempPath(), "generalmajor-test-logs"));
-        Environment.SetEnvironmentVariable("IANITOR_INUSE_DIR", Path.Combine(Path.GetTempPath(), "generalmajor-test-inuse"));
+        Environment.SetEnvironmentVariable("GENERALMAJOR_LOGS", Path.Combine(AppContext.BaseDirectory, "test-logs"));
+        Environment.SetEnvironmentVariable("IANITOR_INUSE_DIR", Path.Combine(AppContext.BaseDirectory, "test-inuse"));
     }
 
     public void Dispose() { try { Directory.Delete(dir, true); } catch (IOException) { } }

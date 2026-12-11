@@ -47,6 +47,8 @@ The first publish downloads the programs for `tools` (about 40 MB); `-p:NoBundle
 
 The tests use pretend disks and ordinary files; they never open a disk. `Generalmajor.exe --fake tests\Generalmajor.Tests\data\disks.json` opens the window on pretend disks, and `--render <file.png>` with it draws the window without showing it.
 
+`tests\Generalmajor.VirtualDiskTest` is run by hand, as administrator, with an empty folder as its argument: it makes virtual disks there, tries every change on them, and refuses any other disk. It shows nothing; what it found is in `log.txt` in that folder.
+
 ## The window's look
 
 The look is Ianitor's, measure for measure, and is kept as it is there. The colours follow the theme picked in Roda.

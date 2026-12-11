@@ -32,7 +32,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
     public sealed record Saved(string Folder, bool CanRestore);
 
     public const string Missing = "TestDisk (testdisk_win.exe) is not on this PC, so nothing can be searched. Put Ianitor's build of it in the folder tools\\testdisk beside this program.";
-    public const string OldBuild = "The TestDisk beside this program is an older build of Ianitor's that cannot copy files out. Put the newest one in the folder tools\\testdisk.";
+    public const string OldBuild = "The TestDisk beside this program is an older build of Ianitor's that cannot do this. Put the newest one in the folder tools\\testdisk.";
 
     private static readonly string[] searches = ["quick", "deeper"];
     private static readonly string[] stoppable = ["quick", "deeper", "list", "listdeep", "partlist", "bsdry", "deleted", "deletedls", "copyfirst", "copydeep", "copypart", "copydel"];
@@ -477,6 +477,8 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
         if (Busy) return;
         var no = NumberOf(p);
         if (no <= 0 || exe.Length == 0) { Say("Nothing was written: TestDisk can only rebuild the boot sector of a partition that is in the partition table.", true); return; }
+        // It came to TestDisk's scripts for GPT disks together with the copying.
+        if (Table == "gpt" && !TdRun.CanCopy(exe)) { Say(OldBuild, true); return; }
         Say("");
         LeaveRebuilt(p);
         part = p;

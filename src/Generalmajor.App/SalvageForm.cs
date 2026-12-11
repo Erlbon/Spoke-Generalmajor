@@ -46,6 +46,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
     private ScanResult? found;
     private SalvageTree? tree;
     private RestoreResult? restored;
+    private int zeros;
     private SalvagePhotoRec? photoRec;
     private PhotoRecResult? carved;
     private List<(int Disk, int Pid)> notes = [];
@@ -460,6 +461,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
             if (r.Failed.Count > 8) c.Controls.Add(Red($"and {r.Failed.Count - 8} more: see the report."));
         }
         if (r.Damaged > 0) c.Controls.Add(new SalvageRow("warn", $"{r.Damaged} restored but may be damaged (parts could not be read): see the report.", w, Theme.Warn));
+        if (zeros > 0) c.Controls.Add(new SalvageRow("warn", $"{zeros} of the restored files {(zeros == 1 ? "holds" : "hold")} only zeros: the disk itself no longer has what was in {(zeros == 1 ? "it" : "them")}. An SSD clears old data soon after a format.", w, Theme.Warn));
         if (r.Report.Length > 0) c.Controls.Add(new SalvageRow("save", "Report beside the files: " + r.Report, w));
         c.Controls.Add(OpenRow(r.Out));
         return c;
@@ -770,7 +772,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
         var done = s.State == "done";
         if (j.Mode == "restore")
         {
-            if (s.Restore is { } r) { restored = r; Say(""); }
+            if (s.Restore is { } r) { (restored, zeros) = (r, 0); Say(""); CountZeros(r); }
             if (s.State == "failed") Say("The restore failed: " + s.Message, true);
         }
         else if (done)
@@ -788,6 +790,14 @@ internal sealed class SalvageForm : ToolForm, IPictures
             Say($"The file list could not be rebuilt: {s.Message} Scan this disk again.", true);
         }
         else Say("The scan failed: " + s.Message, true);
+        Draw();
+    }
+
+    private async void CountZeros(RestoreResult r)
+    {
+        var n = await Task.Run(() => RestoreResult.Zeros(r.Out));
+        if (n == 0 || IsDisposed || restored != r) return;
+        zeros = n;
         Draw();
     }
 

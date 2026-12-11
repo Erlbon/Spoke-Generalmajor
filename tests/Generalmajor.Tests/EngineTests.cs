@@ -12,8 +12,8 @@ public sealed class EngineTests : IDisposable
 
     public EngineTests()
     {
-        Environment.SetEnvironmentVariable("GENERALMAJOR_LOGS", Path.Combine(Path.GetTempPath(), "generalmajor-test-logs"));
-        Environment.SetEnvironmentVariable("IANITOR_INUSE_DIR", Path.Combine(Path.GetTempPath(), "generalmajor-test-inuse"));
+        Environment.SetEnvironmentVariable("GENERALMAJOR_LOGS", Path.Combine(AppContext.BaseDirectory, "test-logs"));
+        Environment.SetEnvironmentVariable("IANITOR_INUSE_DIR", Path.Combine(AppContext.BaseDirectory, "test-inuse"));
     }
 
     public void Dispose() { try { Directory.Delete(dir, true); } catch (IOException) { } }
@@ -428,5 +428,17 @@ public sealed class EngineTests : IDisposable
         var text = Report.Disks(disks);
         Assert.All(disks, d => Assert.Contains($"Disk {d.Number}  {d.Name}", text));
         Assert.Contains("Life used:   72 %", Report.Health(fake.Health()));
+    }
+
+    [Fact]
+    public void ANoteGoesAwayAlsoWhileAnotherReadsIt()
+    {
+        var d = new Disk { Number = 93, Name = "Pretend", UniqueId = "NOTE-93" };
+        InUse.Set("effigi", d, "copying", true);
+        var file = Path.Combine(InUse.Dir, "disk93-effigi.json");
+        var reader = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        _ = Task.Run(() => { Thread.Sleep(60); reader.Dispose(); });
+        InUse.Clear("effigi", 93);
+        Assert.False(File.Exists(file));
     }
 }

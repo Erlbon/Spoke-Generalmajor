@@ -9,5 +9,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Generalmajor.Tests" />
+    <InternalsVisibleTo Include="Generalmajor.VirtualDiskTest" />
   </ItemGroup>
 </Project>

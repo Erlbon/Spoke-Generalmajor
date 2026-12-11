@@ -17,7 +17,7 @@ public sealed class ViperTests : IDisposable
 
     private readonly string dir = Directory.CreateTempSubdirectory("viper-test").FullName;
 
-    public ViperTests() => Environment.SetEnvironmentVariable("IANITOR_INUSE_DIR", Path.Combine(Path.GetTempPath(), "generalmajor-test-inuse"));
+    public ViperTests() => Environment.SetEnvironmentVariable("IANITOR_INUSE_DIR", Path.Combine(AppContext.BaseDirectory, "test-inuse"));
 
     public void Dispose() { try { Directory.Delete(dir, true); } catch (IOException) { } }
 

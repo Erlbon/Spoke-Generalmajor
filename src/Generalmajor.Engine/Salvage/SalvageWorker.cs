@@ -52,7 +52,29 @@ public sealed record SalvageProbe(string Error, IReadOnlyList<ProbePart> Parts)
 
 public sealed record ScanResult(int Files, int Partitions, double? Seconds);
 
-public sealed record RestoreResult(int Restored, double Bytes, bool Stopped, string Out, string Report, IReadOnlyList<(string Path, string Why)> Failed, int Damaged);
+public sealed record RestoreResult(int Restored, double Bytes, bool Stopped, string Out, string Report, IReadOnlyList<(string Path, string Why)> Failed, int Damaged)
+{
+    /// <summary>Files that hold nothing but zeros: an SSD forgets what was on it soon after a format, and then reads as zeros without an error.</summary>
+    public static int Zeros(string folder)
+    {
+        var found = 0;
+        var b = new byte[1 << 16];
+        try
+        {
+            foreach (var f in new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 }))
+                try
+                {
+                    using var s = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 0);
+                    int n, all = 0;
+                    while ((n = s.Read(b)) > 0 && !b.AsSpan(0, n).ContainsAnyExcept((byte)0)) all = 1;
+                    if (n == 0) found += all;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+        return found;
+    }
+}
 
 /// <summary>The worker's status file: rewritten about twice a second while it works.</summary>
 public sealed record WorkerStatus(string State, string? Phase = null, double Pct = 0, [property: System.Text.Json.Serialization.JsonPropertyName("eta_s")] double? Left = null, string? Message = null, [property: System.Text.Json.Serialization.JsonPropertyName("bad_blocks")] int BadBlocks = 0, JsonElement? Result = null)
