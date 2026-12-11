@@ -21,4 +21,5 @@
     <ProjectReference Include="..\Generalmajor.Engine\Generalmajor.Engine.csproj" />
     <EmbeddedResource Include="*.ico" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
+  <Import Project="..\..\bundle\Bundle.targets" />
 </Project>

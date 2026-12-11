@@ -1,0 +1,62 @@
+<!-- The programs Generalmajor starts, put beside it in "tools" when it is published. Each comes from the place its Url says, and only with the
+     fingerprint its Sha256 says: the ones Ianitor's tools-manifest.json names. Nothing is downloaded twice. -->
+<Project>
+  <ItemGroup>
+    <!-- Ianitor's own build, with Ianitor's patches: never the standard one. -->
+    <BundledProgram Include="testdisk" Ext="zip" To="testdisk" Take="**\*" Sha256="0d5b2b2bb0714cb7fda5c68f1d6713298fbc08c49b69b726977f8236cac74db1"
+                    Url="https://github.com/Erlbon/Ianitor/releases/download/tools-2026-12-05/testdisk.zip" />
+    <BundledProgram Include="qemu" Ext="zip" To="qemu" Take="**\*" Sha256="96dcd8b64bfea0d8d65044cb332bf3db577863672e0fdf22365669de8a7c6bd4"
+                    Url="https://github.com/Erlbon/Ianitor/releases/download/tools-2026-12-05/effigi-qemu.zip" />
+    <!-- Only its Python: the rest is another tool's. -->
+    <BundledProgram Include="python" Ext="zip" To="python" Take="*.*" Leave="pythonw.exe;pythoncom313.dll;pywintypes313.dll;winsound.pyd" Sha256="edad92b5c8dbee259bd873b971ffd712bce91a456155a7fde0259285b5bf14a7"
+                    Url="https://github.com/Erlbon/Ianitor/releases/download/tools-2026-12-05/peroxide-engine.zip" />
+    <BundledProgram Include="windirstat" Ext="7z" To="WinDirStat" Take="x64\WinDirStat.exe" Flat="true" Sha256="e0509718e588ffae76e93f3db6bebaba48b93fa1b9972275de85876229806977"
+                    Url="https://github.com/windirstat/windirstat/releases/download/release/v2.9.3/WinDirStat.7z" />
+    <BundledProgram Include="zstd" Ext="zip" To="pack" Take="**\zstd.exe" Flat="true" Sha256="d1b4337932739f4dca65c9e98517d1dc6724d6f378dfff2ebb0ead81b9e6d4f2"
+                    Url="https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-v1.6.0-win64.zip" />
+    <BundledProgram Include="xz" Ext="zip" To="pack" Take="bin_x86-64\xz.exe" Flat="true" Sha256="af1b1e7a2fab7bece9ea8d3d65e8d944de572db079253ed0ce356fa95b2e4264"
+                    Url="https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5-windows.zip" />
+  </ItemGroup>
+
+  <Target Name="GetBundle" Outputs="%(BundledProgram.Identity)" Condition="'$(NoBundle)' != 'true'">
+    <PropertyGroup>
+      <_Pack>$(MSBuildThisFileDirectory)obj\%(BundledProgram.Identity)-$([System.String]::Copy('%(BundledProgram.Sha256)').Substring(0, 12))</_Pack>
+      <_File>$(_Pack).%(BundledProgram.Ext)</_File>
+    </PropertyGroup>
+    <DownloadFile SourceUrl="%(BundledProgram.Url)" DestinationFolder="$(MSBuildThisFileDirectory)obj" DestinationFileName="$([System.IO.Path]::GetFileName('$(_File)'))" Condition="!Exists('$(_File)')" Retries="2" />
+    <VerifyFileHash File="$(_File)" Algorithm="SHA256" Hash="%(BundledProgram.Sha256)" />
+    <!-- Unpacked afresh each time, so that what is published is what the fingerprint was taken of. -->
+    <RemoveDir Directories="$(_Pack)" />
+    <MakeDir Directories="$(_Pack)" />
+    <!-- Windows' own tar: it opens .7z too. -->
+    <Exec Command="&quot;$([System.Environment]::SystemDirectory)\tar.exe&quot; -xf &quot;$(_File)&quot; -C &quot;$(_Pack)&quot;" />
+    <PropertyGroup>
+      <_Take>$(_Pack)\%(BundledProgram.Take)</_Take>
+      <_Leave>@(BundledProgram->'%(Leave)')</_Leave>
+      <_To>$(PublishDir)tools\%(BundledProgram.To)\</_To>
+    </PropertyGroup>
+    <ItemGroup>
+      <_Left Remove="@(_Left)" />
+      <_LeftName Remove="@(_LeftName)" />
+      <_LeftName Include="$(_Leave)" />
+      <_Left Include="@(_LeftName->'$(_Pack)\%(Identity)')" />
+      <_Taken Remove="@(_Taken)" />
+      <_Taken Include="$(_Take)" Exclude="@(_Left)" />
+    </ItemGroup>
+    <Error Text="Nothing of %(BundledProgram.Identity) was found in $(_File)." Condition="'@(_Taken)' == ''" />
+    <Copy SourceFiles="@(_Taken)" DestinationFiles="@(_Taken->'$(_To)%(RecursiveDir)%(Filename)%(Extension)')" Condition="'%(BundledProgram.Flat)' != 'true'" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_Taken)" DestinationFolder="$(_To)" Condition="'%(BundledProgram.Flat)' == 'true'" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="Bundle" AfterTargets="Publish" DependsOnTargets="GetBundle" Condition="'$(NoBundle)' != 'true'">
+    <ItemGroup>
+      <_Recupera Include="$(MSBuildThisFileDirectory)recuperabit\**\*" Exclude="**\__pycache__\**" />
+      <_Licence Include="$(MSBuildThisFileDirectory)licenses\**\*" />
+      <_Papers Include="$(MSBuildThisFileDirectory)..\LICENSE;$(MSBuildThisFileDirectory)..\THIRD-PARTY-NOTICES.md" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_Recupera)" DestinationFiles="@(_Recupera->'$(PublishDir)tools\recuperabit\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_Licence)" DestinationFiles="@(_Licence->'$(PublishDir)tools\licenses\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)WinDirStat.ini" DestinationFolder="$(PublishDir)tools\WinDirStat" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_Papers)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

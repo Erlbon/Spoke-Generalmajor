@@ -1,0 +1,25 @@
+The programs in this "tools" folder: where each comes from, its licence, and where its source is
+
+Generalmajor starts each as a program of its own. None of their code is in Generalmajor.exe.
+
+testdisk     TestDisk and PhotoRec, GPL 2 or later. Ianitor's own build, not the standard one: upstream's git commit
+             02941e1 with Ianitor's patches. Licences: testdisk\licenses.
+             Source, with the patches and the build scripts:
+             https://github.com/Erlbon/Ianitor/releases/download/tools-2026-12-05/testdisk-source.zip
+             https://github.com/Erlbon/Ianitor/tree/main/testdisk/source
+
+qemu         qemu-img 11.0.1 and its DLLs, GPL 2 and LGPL, as MSYS2 builds them. Licences: licenses\qemu (INDEX.txt first).
+             Source: https://github.com/Erlbon/Ianitor/releases/download/tools-2026-12-05/effigi-qemu-source.zip
+
+recuperabit  RecuperaBit 1.1.6 by Andrea Lazzarotto, GPL 3 or later, unchanged, and ianitor_unformat.py, Ianitor's worker for
+             it, GPL 3 or later. Both are Python: the files here are the source. Licence: recuperabit\engine\LICENSE.
+
+python       Python 3.13.9, PSF licence, as python.org builds it. Licence: python\LICENSE.txt.
+
+WinDirStat   WinDirStat 2.9.3, GPL 3 or later, unchanged. Licence: licenses\windirstat.
+             Source: https://github.com/windirstat/windirstat/tree/release/v2.9.3
+
+pack         zstd 1.6.0, BSD 3-Clause, and xz 5.8.5, 0BSD: the authors' own Windows programs, unchanged. Licences: licenses\pack.
+
+Whoever gives these programs to others gives the source of the GPL and LGPL ones too: put the two source archives above
+beside the release.

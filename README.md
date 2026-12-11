@@ -24,12 +24,16 @@ As in Ianitor, where each tool comes from: outside the rescue stick (IanitorPE),
 
 ## Other programs it uses
 
-These are not included. Put each in a folder of its own under `tools` beside `Generalmajor.exe`; without it, the buttons that need it are grey and say so.
+They are in the folder `tools` beside `Generalmajor.exe`, put there by `dotnet publish`, with their licences in `tools\licenses`. Keep the folder with the program: without one of them, the buttons that need it are grey and say so.
 
 | Folder | For |
 |---|---|
-| `tools\testdisk` | TestDisk-I: Ianitor's own build of TestDisk (`testdisk_win.exe`); Salvage: PhotoRec |
-| `tools\recuperabit` | Salvage: RecuperaBit, with Python |
+| `tools\testdisk` | TestDisk-I: Ianitor's own build of TestDisk, the only one it starts; Salvage: PhotoRec |
+| `tools\recuperabit`, `tools\python` | Salvage: RecuperaBit, which is Python |
+| `tools\qemu`, `tools\pack` | Effigi: qemu-img, zstd and xz |
+| `tools\WinDirStat` | Disk space: *Open in WinDirStat* |
+
+`bundle\Bundle.targets` names where each comes from and its fingerprint: a file with another one stops the build. Two of Ianitor's are not published anywhere yet, so they are not here: `ewfacquire` (E01 files) and `img_to_vhdx` (Macrium images).
 
 ## Build
 
@@ -38,6 +42,8 @@ dotnet build Spoke-Generalmajor.slnx -c Release
 dotnet test Spoke-Generalmajor.slnx -c Release
 dotnet publish src\Generalmajor.App\Generalmajor.App.csproj -c Release -o publish
 ```
+
+The first publish downloads the programs for `tools` (about 40 MB); `-p:NoBundle=true` leaves them out.
 
 The tests use pretend disks and ordinary files; they never open a disk. `Generalmajor.exe --fake tests\Generalmajor.Tests\data\disks.json` opens the window on pretend disks, and `--render <file.png>` with it draws the window without showing it.
 

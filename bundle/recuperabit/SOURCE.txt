@@ -1,0 +1,12 @@
+Salvage (recover formatted disk) - what is in this folder (on the stick: \ianitorpe\recuperabit)
+
+engine\   RecuperaBit 1.1.6 by Andrea Lazzarotto, https://github.com/Lazza/RecuperaBit
+          commit 90930dc8e104bb2198c1596004d355066d314d4b (26 Jul 2026), UNCHANGED.
+          Licence: GPL-3.0-or-later (engine\LICENSE). It is pure Python, so these files are both the program and
+          its complete source.
+
+ianitor_unformat.py
+          Ianitor's own worker: imports the engine and drives it for the "Salvage (recover formatted disk)" window
+          (X:\Windows\Web\Ianitor\ianitor-unformat.ps1). Because it imports GPL-3 code it is GPL-3.0-or-later too.
+
+It runs on PEroxide's embeddable Python (\ianitorpe\peroxide\engine\python.exe). Nothing is installed.

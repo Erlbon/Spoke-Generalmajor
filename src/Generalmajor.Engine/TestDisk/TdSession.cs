@@ -32,6 +32,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
     public sealed record Saved(string Folder, bool CanRestore);
 
     public const string Missing = "TestDisk (testdisk_win.exe) is not on this PC, so nothing can be searched. Put Ianitor's build of it in the folder tools\\testdisk beside this program.";
+    public const string OldBuild = "The TestDisk beside this program is an older build of Ianitor's that cannot copy files out. Put the newest one in the folder tools\\testdisk.";
 
     private static readonly string[] searches = ["quick", "deeper"];
     private static readonly string[] stoppable = ["quick", "deeper", "list", "listdeep", "partlist", "bsdry", "deleted", "deletedls", "copyfirst", "copydeep", "copypart", "copydel"];
@@ -341,6 +342,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
         var byNumber = deleted && p.Fs == "NTFS";
         var some = deleted ? (Deleted ?? []).Where(f => DeletedTicks.Contains(f.Key)).ToList() : (Files ?? []).Where(f => FileTicks.Contains(f.Key)).ToList();
         if (some.Count == 0) return;
+        if (!TdRun.CanCopy(exe)) { Say(OldBuild, true); return; }
         var to = ask.CopyFolder();
         if (to.Length == 0) return;
         if (CopyRefusal(Cur!, to) is { Length: > 0 } no2) { Say(no2, true); return; }

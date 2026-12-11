@@ -45,7 +45,17 @@ public sealed class TdRun
         return string.Format(CultureInfo.InvariantCulture, c.Text, kind, part, string.Concat((drop ?? []).Where(n => n > 0).Select(n => $"status,{n},D,")));
     }
 
-    /// <summary>testdisk_win.exe, or nothing. It is not part of this program (GPL): only started, as a program of its own.</summary>
+    /// <summary>A program's own text tells which of Ianitor's patches are in it.</summary>
+    internal static bool Patched(string exe, string word)
+    {
+        try { return File.ReadAllBytes(exe).AsSpan().IndexOf(Encoding.ASCII.GetBytes(word)) >= 0; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>It can copy files out: an older build would not know that command.</summary>
+    public static bool CanCopy(string exe) => Patched(exe, "TESTDISK_COPY_LIST");
+
+    /// <summary>testdisk_win.exe, Ianitor's own build, or nothing: the standard one tells nothing while it works and may wait for a key for ever. It is not part of this program (GPL): only started, as a program of its own.</summary>
     public static string Find()
     {
         const string exe = "testdisk_win.exe";
@@ -53,7 +63,7 @@ public sealed class TdRun
         List<string> places = [Path.Combine(tools, "testdisk", exe), Path.Combine(tools, exe)];
         // The stick's own build. On a PC that folder would hold another one, which may wait for a key for ever.
         if (Pc.IsPe) places.Add(Path.Combine(Environment.GetEnvironmentVariable("SystemDrive") + @"\", "Program Files", "TestDisk", exe));
-        return places.FirstOrDefault(File.Exists) ?? "";
+        return places.FirstOrDefault(p => Patched(p, "TESTDISK_STATUS_FILE")) ?? "";
     }
 
     /// <param name="copyTo">For the copying jobs: the folder the files of <paramref name="copy"/> go to.</param>

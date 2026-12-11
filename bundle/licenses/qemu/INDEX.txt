@@ -1,0 +1,55 @@
+qemu-img and its DLLs: which licence goes with which file
+
+qemu-img.exe and the DLLs beside it come from MSYS2's mingw64 packages.
+Each folder here holds the licence files of one package, as the package
+ships them (share/licenses) or, for the copyleft packages, as their source
+archive ships them. The licence named is the one the package declares.
+
+File                          Package (version)      Licence             Folder
+qemu-img.exe                  qemu 11.0.1            GPL-2.0-or-later,   qemu
+                                                     parts LGPL-2.1+,
+                                                     BSD-2/3-Clause, MIT
+libglib-2.0-0.dll             glib2 2.88.1           LGPL-2.1-or-later   glib2
+libgmp-10.dll                 gmp 6.3.0              LGPL-3.0+ or        gmp
+                                                     GPL-2.0+
+libgnutls-30.dll              gnutls 3.8.13          LGPL-2.1-or-later   gnutls
+libnettle-8.dll,              nettle 3.10.2          LGPL-3.0+ or        nettle
+libhogweed-6.dll                                     GPL-2.0+
+libiconv-2.dll                libiconv 1.19          LGPL-2.1-or-later   libiconv
+                                                     (the library)
+libintl-8.dll                 gettext 1.0            LGPL-2.1-or-later   gettext
+                                                     (the library)
+libidn2-0.dll                 libidn2 2.3.8          LGPL-3.0+ or        libidn2
+                                                     GPL-2.0+
+libunistring-5.dll            libunistring 1.4.2     LGPL-3.0+ or        libunistring
+                                                     GPL-3.0+
+libtasn1-6.dll                libtasn1 4.21.0        LGPL-2.1-or-later   libtasn1
+                                                     (the library)
+libssh.dll                    libssh 0.12.0          LGPL-2.1-or-later   libssh
+libnfs-16.dll                 libnfs 6.0.2           LGPL-2.1-or-later   libnfs
+                                                     (the library)
+libbrotlicommon.dll,          brotli 1.2.0           MIT                 brotli
+libbrotlidec.dll,
+libbrotlienc.dll
+libbz2-1.dll                  bzip2 1.0.8            bzip2 licence       bzip2
+libcrypto-3-x64.dll,          openssl 3.6.3          Apache-2.0          openssl
+libssl-3-x64.dll
+libcurl-4.dll                 curl 8.20.0            curl (MIT-style)    curl
+libffi-8.dll                  libffi 3.5.2           MIT                 libffi
+libnghttp2-14.dll             nghttp2 1.69.0         MIT                 nghttp2
+libnghttp3-9.dll              nghttp3 1.16.0         MIT                 nghttp3
+libngtcp2-16.dll,             ngtcp2 1.23.0          MIT                 ngtcp2
+libngtcp2_crypto_ossl-0.dll
+libp11-kit-0.dll              p11-kit 0.26.2         BSD-3-Clause        p11-kit
+libpcre2-8-0.dll              pcre2 10.47            BSD-3-Clause        pcre2
+                                                     with exception
+libpsl-5.dll                  libpsl 0.21.5          MIT                 libpsl
+libssh2-1.dll                 libssh2 1.11.1         BSD-3-Clause        libssh2
+libwinpthread-1.dll           mingw-w64 winpthreads  MIT and BSD-style   winpthreads
+libzstd.dll                   zstd 1.5.7             BSD-3-Clause        zstd
+                                                     (or GPL-2.0)
+zlib1.dll                     zlib 1.3.2             Zlib                zlib
+
+Source: the complete source of every GPL or LGPL file above is on every
+stick made for giving away (the Ianitor builder's "Include the GPL
+source"). The permissive packages need no source, only their licence text.
