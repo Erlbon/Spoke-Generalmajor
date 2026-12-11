@@ -5,7 +5,16 @@ namespace Generalmajor.App;
 // The sample states of the original's own pictures. Nothing is run.
 internal sealed partial class EffigiForm
 {
-    Task IPictures.Prepare(Launch launch)
+    async Task IPictures.Prepare(Launch launch)
+    {
+        Sample(launch);
+        if (!launch.Has("--foot")) return;
+        // The lower half of a page that is taller than the window.
+        await Task.Delay(100);
+        page.Root.AutoScrollPosition = new(0, 9999);
+    }
+
+    private void Sample(Launch launch)
     {
         var state = launch.State.Length > 0 ? launch.State : "pick";
         if (state.EndsWith("-everybyte", StringComparison.Ordinal))
@@ -28,7 +37,7 @@ internal sealed partial class EffigiForm
             (fromImage, old) = (true, images.FirstOrDefault(i => i.Why.Length == 0) is { } i ? EffigiImages.Source(i.Path).Disk : null);
             SetChoices(int.TryParse(launch.Value("--to"), out var n) ? n : -1);
         }
-        if (old is not { } o || to is null) { ShowAll(); return Task.CompletedTask; }
+        if (old is not { } o || to is null) { ShowAll(); return; }
 
         var sample = o.Parts.Where(p => p.Kind != "msr").Select(p => new EffigiRun(p.Offset, p.Offset + Math.Max(EffigiPlan.MiB, (long)(p.Size * (p.IsNtfs ? 0.45 : 1))))).ToList();
         var total = EffigiRun.Sum(sample);
@@ -82,6 +91,5 @@ internal sealed partial class EffigiForm
             case "failed": (step, status) = ("failed", new(Message: "Disk 2 changed since it was picked (was a disk plugged in or out?). Nothing was done.")); break;
         }
         ShowAll();
-        return Task.CompletedTask;
     }
 }

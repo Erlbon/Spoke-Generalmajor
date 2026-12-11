@@ -119,7 +119,7 @@ internal sealed partial class EffigiForm
             else if (resume is not null) c.Controls.Add(Plain($"Starting fresh: a new folder is used. The old progress stays {(Pc.IsPe ? "on the stick" : "in its own folder")}.", "fresh"));
         }
         var row = ButtonRow(c);
-        Put(row, Button("Next: check and confirm", "next", primary: true), AskConfirm).Enabled = old is not null && to is not null && why.Count == 0;
+        Put(row, Button("Next: check and confirm", "next", primary: true), () => { AskConfirm(); ShowAll(); }).Enabled = old is not null && to is not null && why.Count == 0;
         if (resume is not null)
         {
             if (fresh) Put(row, Button("Go on from the earlier copy", "back"), () => { fresh = false; ShowAll(); });

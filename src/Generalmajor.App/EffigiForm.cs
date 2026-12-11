@@ -311,7 +311,6 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         codeFromSerial = Words.SerialOk(to.Serial);
         code = codeFromSerial ? s[^6..] : new(Random.Shared.GetItems<char>("ACDEFHJKLMNPRTUVWXY3479", 6));
         (typed, step) = ("", "confirm");
-        ShowAll();
     }
 
     // ---------------------------------------------------------------- the two columns
@@ -385,7 +384,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         // The arrow and its gap only when just the two chosen ones show.
         var gap = live ? 14 : 76;
         const int top = 80;
-        var width = (page.Root.ClientSize.Width - 36 - gap) / 2;
+        var width = (int)Math.Round((page.Root.ClientSize.Width - 36 - gap) / 2.0);
         var bottom = top + 32;
         foreach (var isOld in new[] { true, false })
         {
@@ -538,9 +537,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             list.Controls.Add(b);
         }
         y += 34;
-        var missing = string.Join(' ', EffigiImages.ForImage.Where(f => !EffigiImages.Own.Contains(f)).GroupBy(EffigiImages.Missing).Select(g => g.Key)
-            .Select(m => m.Replace("this kind of image", "VHDX, qcow2, vmdk, vdi and .hdd", StringComparison.Ordinal)));
-        y = Put(Dim(missing, width - 8, new(4, y))).Bottom + 6;
+        y = Put(Dim("Effigi makes .vhd and .img files. It cannot make the grey ones yet: they need other programs (qemu-img, ewfacquire, zstd).", width - 8, new(4, y))).Bottom + 6;
         var need = $"Needs about {Words.Size(Need(v))} on {v.Name} ({Words.Size(v.Free)} free)";
         y = Put(Dim(old is null ? "Pick the From disk first: the room the image needs is then shown here." : IsConvert ? need + "." : need + ". The copy checks it again once it has read what is used.", width - 8, new(4, y))).Bottom;
         return y + 8;

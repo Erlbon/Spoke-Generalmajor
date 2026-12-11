@@ -763,7 +763,7 @@ public sealed class EffigiTests : IDisposable
         Assert.Equal("", Why("x.img", Volume(dir)));
         Assert.Equal("Type where the image file goes.", Why("", Volume(dir)));
         Assert.Equal("The file name must end in .vhdx, .vhd, .img, .E01, .Ex01, .zst or .clonezilla.", Why("x.dd", Volume(dir)));
-        Assert.Equal("qemu-img.exe is missing from the tools folder, so this kind of image cannot be used.", Why("x.vhdx", Volume(dir)));
+        Assert.Equal("Effigi cannot use this kind of image yet: that needs qemu-img.exe.", Why("x.vhdx", Volume(dir)));
         Assert.Equal("This folder is not on a volume Effigi can see. Pick one of the volumes.", Why("x.img", []));
         Assert.Equal("This volume is on the From disk.", Why("x.img", Volume(dir, disks: 1)));
         Assert.Contains("FAT32: a file there can be at most 4 GB.", Why("x.img", Volume(dir, "FAT32")));
@@ -781,7 +781,7 @@ public sealed class EffigiTests : IDisposable
         Write("b.tib", new byte[MiB]);
         Write("c.img", [0x28, 0xB5, 0x2F, 0xFD, .. new byte[MiB]]);
         Write("d.img", new byte[700]);
-        Assert.Equal("ewfacquire.exe is missing from the tools folder, so E01 files cannot be used.", EffigiImages.About(Path.Combine(dir, "a.E01")).Message);
+        Assert.Equal("Effigi cannot use E01 files yet: that needs ewfacquire.exe.", EffigiImages.About(Path.Combine(dir, "a.E01")).Message);
         Assert.StartsWith("This is an Acronis True Image backup (.tib).", EffigiImages.About(Path.Combine(dir, "b.tib")).Message);
         Assert.Contains("another kind (zstd: compressed raw image", EffigiImages.About(Path.Combine(dir, "c.img")).Message);
         Assert.Contains("whole sector", EffigiImages.About(Path.Combine(dir, "d.img")).Message);

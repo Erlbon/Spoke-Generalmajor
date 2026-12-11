@@ -55,13 +55,7 @@ public static class EffigiImages
             "e01" or "ex01" => ("ewfacquire.exe", "E01 files"), "zst" => ("zstd.exe", ".zst files"), "clonezilla" => ("zstd.exe", "Clonezilla images"), "xz" => ("xz.exe", ".xz files"), "gz" => ("gzip.exe", ".gz files"), "mrimgx" or "mrbakx" => ("img_to_vhdx.exe", "Macrium images"),
             _ => ("qemu-img.exe", "this kind of image"),
         };
-        return Program(program) ? $"{program} is in the tools folder, but this Effigi does not use it yet, so {kind} cannot be used." : $"{program} is missing from the tools folder, so {kind} cannot be used.";
-    }
-
-    private static bool Program(string name)
-    {
-        var tools = Path.Combine(AppContext.BaseDirectory, "tools");
-        return File.Exists(Path.Combine(tools, Path.GetFileNameWithoutExtension(name), name)) || File.Exists(Path.Combine(tools, name));
+        return $"Effigi cannot use {kind} yet: that needs {program}.";
     }
 
     private static readonly Dictionary<string, (string What, string Program)> closed = new()
