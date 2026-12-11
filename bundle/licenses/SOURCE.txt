@@ -12,6 +12,13 @@ testdisk     TestDisk and PhotoRec, GPL 2 or later. Built for Generalmajor on 11
 qemu         qemu-img 11.0.1 and its DLLs, GPL 2 and LGPL, as MSYS2 builds them. Licences: licenses\qemu (INDEX.txt first).
              Source: https://github.com/Erlbon/Ianitor/releases/download/tools-2026-12-05/effigi-qemu-source.zip
 
+ewf          ewfacquire, ewfexport, ewfverify and ewfinfo of libewf 20260924, LGPL 3 or later, with zlib inside, and the MSYS2
+             runtime they need. Built for Generalmajor on 11 Dec 2026, as Ianitor builds them: upstream's source, unchanged,
+             with MSYS2's gcc 16.2 and --enable-static --disable-shared --enable-static-executables --disable-python
+             --without-libfuse. Licences: licenses\libewf.
+             Source: https://github.com/libyal/libewf/releases/tag/20260924, zlib's at https://zlib.net, and the runtime's at
+             https://github.com/msys2/msys2-runtime
+
 recuperabit  RecuperaBit 1.1.6 by Andrea Lazzarotto, GPL 3 or later, unchanged, and ianitor_unformat.py, Ianitor's worker for
              it, GPL 3 or later. Both are Python: the files here are the source. Licence: recuperabit\engine\LICENSE.
 
@@ -22,5 +29,5 @@ WinDirStat   WinDirStat 2.9.3, GPL 3 or later, unchanged. Licence: licenses\wind
 
 pack         zstd 1.6.0, BSD 3-Clause, and xz 5.8.5, 0BSD: the authors' own Windows programs, unchanged. Licences: licenses\pack.
 
-Whoever gives these programs to others gives the source of the GPL and LGPL ones too: put the two source archives above
+Whoever gives these programs to others gives the source of the GPL and LGPL ones too: put the source archives above
 beside the release.

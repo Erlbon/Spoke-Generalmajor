@@ -26,6 +26,9 @@ public sealed record EffigiRequest
     /// <summary>How small a .zst file or a Clonezilla image is packed: fast, normal or best.</summary>
     public string Level { get; init; } = "normal";
 
+    /// <summary>How an E01 is made, and what is stored inside it. <see cref="Notes"/> are stored there too.</summary>
+    public EffigiEvidence Ewf { get; init; } = new();
+
     /// <summary>A .vmdk as ESXi takes it.</summary>
     public bool Esxi { get; init; }
 
@@ -68,6 +71,10 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
     public string Message { get; private set; } = "";
     public string Folder { get; private set; } = "";
     public string ReportFile { get; private set; } = "";
+
+    /// <summary>The report beside an E01.</summary>
+    public string EwfReportFile { get; private set; } = "";
+
     public DateTime Started { get; } = DateTime.Now;
     public IReadOnlyList<EffigiStep> Steps { get; private set; } = [];
     public EffigiPlan? Plan { get; private set; }
@@ -246,10 +253,10 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
             var volumes = ask.Volumes();
             var volume = EffigiImages.VolumeOf(to.ImageFile, volumes);
             var goingOn = File.Exists(to.Target);
-            var need = EffigiImages.Need(old, Plan, to.ImageFormat, volume?.FileSystem ?? "", ask.EveryByte).Bytes;
+            var need = EffigiImages.Need(old, Plan, to.ImageFormat, volume?.FileSystem ?? "", ask.EveryByte, ask.Ewf.Compression == "none").Bytes;
             Log($"image {to.ImageFile}: needs {need} bytes{(volume is null ? "" : $", {volume.Free} free on {volume.Name}")}{(goingOn ? ", going on in the file there" : "")}");
             if (goingOn && !resumed) throw Failed($"A different file is already there: {to.Target}. Nothing was written.");
-            if (EffigiImages.TargetWhy(old, to.ImageFile, volumes, need, goingOn) is { Count: > 0 } why) throw Failed(string.Join(' ', why) + " Nothing was written.");
+            if (EffigiImages.TargetWhy(old, to.ImageFile, volumes, need, goingOn, ask.Ewf.PartBytes) is { Count: > 0 } why) throw Failed(string.Join(' ', why) + " Nothing was written.");
             if (EffigiImages.Create(to) is { Length: > 0 } not) throw Failed(not);
             Check(to);
         }

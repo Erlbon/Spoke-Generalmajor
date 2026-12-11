@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace Generalmajor.Engine;
 
-/// <summary>The programs Effigi starts for the other kinds of image: qemu-img, zstd and xz. The one place that starts them: hidden, and on files only.</summary>
+/// <summary>The programs Effigi starts for the other kinds of image: qemu-img, zstd, xz and libewf's. The one place that starts them: hidden, and on files only.</summary>
 public static partial class EffigiTools
 {
     /// <summary>The seam. The programs come with this one, in "tools" beside it.</summary>
@@ -28,7 +28,7 @@ public static partial class EffigiTools
     public static bool IsPacked(string format) => format is "gz" or "xz" or "zst";
 
     /// <summary>The image's kind in words, for the messages.</summary>
-    public static string Word(string format) => format switch { "gz" => "gzip file", "zst" => "zstd file", "vpc" => "vhd file", "clonezilla" => "Clonezilla image", _ => format + " file" };
+    public static string Word(string format) => format switch { "gz" => "gzip file", "zst" => "zstd file", "e01" => "E01", "ex01" => "Ex01", "vpc" => "vhd file", "clonezilla" => "Clonezilla image", _ => format + " file" };
 
     /// <summary>zstd's own number for a level.</summary>
     internal static int Level(string level) => level switch { "fast" => 1, "best" => 19, _ => 3 };
@@ -46,18 +46,52 @@ public static partial class EffigiTools
     /// <summary>Runs a program to its end. "write" gives it what it reads; "read" takes what it says, and may say that it has enough.</summary>
     private static (int Code, string Said) Run(string program, IEnumerable<string> args, Func<Stream, bool> read, CancellationToken stop, Action<Stream>? write = null)
     {
-        stop.ThrowIfCancellationRequested();
-        if (!File.Exists(program)) throw new IOException(Path.GetFileName(program) + " is not there");
-        using var p = Process.Start(new ProcessStartInfo(program, args)
+        var (code, said) = Run(new ProcessStartInfo(program, args), read, stop, write);
+        var why = string.Join(' ', said.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).TakeLast(2));
+        return (code, why.Length > 0 ? why.TrimEnd('.') : $"{Path.GetFileName(program)} ended with the code {code}");
+    }
+
+    /// <summary>Runs an MSYS program to its end, its orders given as one line: all that it said. "heard" gets that piece by piece.</summary>
+    internal static (int Code, string Text) Talk(string program, string line, Action<string> heard, CancellationToken stop)
+    {
+        var text = new StringBuilder();
+        // noglob: else it takes brackets in a file's name as a pattern.
+        var how = new ProcessStartInfo(program, line) { Environment = { ["MSYS"] = "noglob", ["LC_ALL"] = "C.UTF-8" } };
+        var (code, said) = Run(how, s =>
         {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardErrorEncoding = Encoding.UTF8,
-        })!;
+            using var from = new StreamReader(s, Encoding.UTF8);
+            var b = new char[4096];
+            while (from.Read(b) is > 0 and var n)
+            {
+                text.Append(b, 0, n);
+                heard(new(b, 0, n));
+            }
+            return true;
+        }, stop, null, heard);
+        return (code, $"{text}\n{said}");
+    }
+
+    private static (int Code, string Said) Run(ProcessStartInfo how, Func<Stream, bool> read, CancellationToken stop, Action<Stream>? write = null, Action<string>? heard = null)
+    {
+        stop.ThrowIfCancellationRequested();
+        if (!File.Exists(how.FileName)) throw new IOException(Path.GetFileName(how.FileName) + " is not there");
+        (how.UseShellExecute, how.CreateNoWindow, how.RedirectStandardInput, how.RedirectStandardOutput, how.RedirectStandardError, how.StandardErrorEncoding) = (false, true, true, true, true, Encoding.UTF8);
+        using var p = Process.Start(how)!;
         void Kill() { try { p.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } }
         using var asked = stop.Register(Kill);
         var fed = Task.CompletedTask;
         try
         {
-            var said = p.StandardError.ReadToEndAsync(CancellationToken.None);
+            var said = Task.Run(() =>
+            {
+                var (all, b) = (new StringBuilder(), new char[4096]);
+                while (p.StandardError.Read(b) is > 0 and var n)
+                {
+                    all.Append(b, 0, n);
+                    heard?.Invoke(new(b, 0, n));
+                }
+                return all.ToString();
+            }, CancellationToken.None);
             // In a thread of its own, or its reading and its talking would wait for each other.
             fed = Task.Run(() =>
             {
@@ -73,11 +107,9 @@ public static partial class EffigiTools
             if (enough) Kill();
             p.WaitForExit();
             stop.ThrowIfCancellationRequested();
-            var lines = said.Result.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             // One that has ended reads no more: its own words say why.
-            try { fed.GetAwaiter().GetResult(); } catch (IOException) when (enough || lines.Length > 0 && p.ExitCode != 0) { }
-            var why = string.Join(' ', lines.TakeLast(2));
-            return (p.ExitCode, why.Length > 0 ? why.TrimEnd('.') : $"{Path.GetFileName(program)} ended with the code {p.ExitCode}");
+            try { fed.GetAwaiter().GetResult(); } catch (IOException) when (enough || said.Result.Trim().Length > 0 && p.ExitCode != 0) { }
+            return (p.ExitCode, said.Result);
         }
         finally
         {

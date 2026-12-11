@@ -26,10 +26,10 @@ As in Ianitor, where each tool comes from: outside the rescue stick (IanitorPE),
 
 | | Kinds |
 |---|---|
-| Read | .vhd, .img (and .raw, .dd, .bin, .iso), .vhdx, .qcow2, .vmdk, .vdi, .hdd, .dmg, .qed, .qcow, bochs, cloop, .img.gz, .img.xz, .img.zst, Clonezilla folders |
-| Made | .vhd, .img, .vhdx, .qcow2, .vmdk, .vdi, .hdd, .img.zst, Clonezilla folders |
+| Read | .vhd, .img (and .raw, .dd, .bin, .iso), .vhdx, .qcow2, .vmdk, .vdi, .hdd, .dmg, .qed, .qcow, bochs, cloop, .img.gz, .img.xz, .img.zst, .E01, .Ex01, Clonezilla folders |
+| Made | .vhd, .img, .vhdx, .qcow2, .vmdk, .vdi, .hdd, .img.zst, .E01, .Ex01, Clonezilla folders |
 
-Every image is read back and compared before it is called done. A kind that is not .vhd or .img goes by way of a raw working file, so it needs room for that too. Clonezilla is experimental: the folders follow its published format, but no real Clonezilla has made or restored one for Effigi yet.
+Every image is read back and compared before it is called done. A kind that is not .vhd or .img goes by way of a raw working file, so it needs room for that too. An .E01 stores an MD5 of the disk and what was typed about the case; a text report beside it adds its SHA-256. Ex01 is experimental: its author, libewf, calls writing it work in progress. Clonezilla is experimental: the folders follow its published format, but no real Clonezilla has made or restored one for Effigi yet.
 
 ## Other programs it uses
 
@@ -40,9 +40,10 @@ They are in the folder `tools` beside `Generalmajor.exe`, put there by `dotnet p
 | `tools\testdisk` | TestDisk-I: Ianitor's own build of TestDisk, the only one it starts; Salvage: PhotoRec |
 | `tools\recuperabit`, `tools\python` | Salvage: RecuperaBit, which is Python |
 | `tools\qemu`, `tools\pack` | Effigi: qemu-img, zstd and xz |
+| `tools\ewf` | Effigi: libewf's programs for E01 files |
 | `tools\WinDirStat` | Disk space: *Open in WinDirStat* |
 
-`bundle\Bundle.targets` names where each comes from and its fingerprint: a file with another one stops the build. Two of Ianitor's are not published anywhere yet, so they are not here: `ewfacquire` (E01 files) and `img_to_vhdx` (Macrium images).
+`bundle\Bundle.targets` names where each comes from and its fingerprint: a file with another one stops the build. One of Ianitor's is not here, as it is published nowhere: `img_to_vhdx` (Macrium images).
 
 ## Build
 
@@ -54,7 +55,7 @@ dotnet publish src\Generalmajor.App\Generalmajor.App.csproj -c Release -o publis
 
 The first publish downloads the programs for `tools` (about 40 MB); `-p:NoBundle=true` leaves them out.
 
-The tests use pretend disks and ordinary files; they never open a disk. Those named `With_the_programs_...` run the real qemu-img, zstd and xz, from `publish\tools` or the folder in the environment variable `GENERALMAJOR_TOOLS`; without them they pass without testing anything. `Generalmajor.exe --fake tests\Generalmajor.Tests\data\disks.json` opens the window on pretend disks, and `--render <file.png>` with it draws the window without showing it.
+The tests use pretend disks and ordinary files; they never open a disk. Those named `With_the_programs_...` run the real qemu-img, zstd, xz and libewf's, from `publish\tools` or the folder in the environment variable `GENERALMAJOR_TOOLS`; without them they pass without testing anything. `Generalmajor.exe --fake tests\Generalmajor.Tests\data\disks.json` opens the window on pretend disks, and `--render <file.png>` with it draws the window without showing it.
 
 `tests\Generalmajor.VirtualDiskTest` is run by hand, as administrator, with an empty folder as its argument: it makes virtual disks there, tries every change on them, and refuses any other disk. It shows nothing; what it found is in `log.txt` in that folder.
 

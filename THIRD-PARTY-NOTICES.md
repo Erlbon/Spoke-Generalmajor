@@ -12,6 +12,7 @@ The MIT License of the Microsoft parts: Copyright (c) .NET Foundation and Contri
 
 - **TestDisk and PhotoRec**, Ianitor's own build: GPL 2 or later.
 - **qemu-img** and its libraries: GPL 2 and LGPL.
+- **libewf**'s four programs (E01 files) and the **MSYS2 runtime**: LGPL 3 or later. **zlib**, inside them: zlib licence.
 - **RecuperaBit** and Ianitor's worker for it: GPL 3 or later. In this repository they are in `bundle\recuperabit`, under that licence.
 - **Python**: PSF licence.
 - **WinDirStat**: GPL 3 or later.

@@ -27,13 +27,13 @@ public sealed partial class EffigiJob
         bool OnTo(string path) => !to.IsFile && On(path) is { } v && v.Disks.Contains(to.Number);
         if (OnTo(file)) throw Failed("The From image is on the To disk. Nothing was done.");
         // A Clonezilla image is a folder.
-        var mark = $"{old.Size} " + string.Join(' ', (Directory.Exists(file) ? Directory.GetFiles(file) : [file]).Select(f => new FileInfo(f)).Select(f => $"{f.Length} {f.LastWriteTimeUtc.Ticks}"));
+        var mark = $"{old.Size} " + string.Join(' ', (Directory.Exists(file) ? Directory.GetFiles(file) : EffigiEwf.Is(format) ? EffigiEwf.Files(file) : [file]).Select(f => new FileInfo(f)).Select(f => $"{f.Length} {f.LastWriteTimeUtc.Ticks}"));
         // Beside it, beside the result, or where the copies are kept.
         var places = new[] { Path.GetDirectoryName(file)!, to.IsImageTarget ? Path.GetDirectoryName(to.ImageFile)! : ask.Root, ask.Root }.Distinct().Where(d => !OnTo(d)).Select(d => Path.Combine(d, Path.GetFileName(file) + ".effigi-unpacked.raw")).ToList();
         var at = places.FirstOrDefault(p => File.Exists(p + ".ok") && File.ReadAllText(p + ".ok") == mark && File.Exists(p) && new FileInfo(p).Length == old.Size);
         if (at is null)
         {
-            at = places.FirstOrDefault(Room) ?? throw Failed($"Too little room. To read a {word}, Effigi first unpacks it into a raw working file of {Words.Size(old.Size)}, and there is no room for that beside it, beside the result, or where the copies are kept. Nothing was written.");
+            at = places.FirstOrDefault(Room) ?? throw Failed($"Too little room. To read {(EffigiEwf.Is(format) ? "an" : "a")} {word}, Effigi first unpacks it into a raw working file of {Words.Size(old.Size)}, and there is no room for that beside it, beside the result, or where the copies are kept. Nothing was written.");
             stopText = "Stopped while unpacking. The half working file was deleted; nothing else was changed.";
             Doing(format == "clonezilla" ? "Rebuilding the disk from the Clonezilla image" : $"Unpacking the {word}", Path.GetFileName(file));
             Log($"unpacking {file} ({format}) into {at}");
@@ -58,13 +58,14 @@ public sealed partial class EffigiJob
                     EffigiClonezilla.Rebuild(image, raw, Bytes, stop);
                     raw.Flush(true);
                 }
+                else if (EffigiEwf.Is(format)) Log("  MD5 of what was in it: " + EffigiEwf.Unpack(file, at, Percent, stop) + (EffigiEwf.Read(file).Inside is { Md5.Length: > 0 } ? ", as stored inside it" : "; none is stored inside it"));
                 else UnpackRaw(file, format, at, stop);
                 if (new FileInfo(at).Length is var n && n != old.Size) throw new IOException($"{n} bytes were in it, not {old.Size}");
                 File.WriteAllText(at + ".ok", mark);
             }
             catch (Exception e)
             {
-                Delete(at);
+                Delete(at, at + ".info");
                 if (e is OperationCanceledException) throw;
                 Log("ERROR " + e);
                 throw Failed($"The From image cannot be read: {e.Message.TrimEnd('.')}. Nothing was written.");
@@ -122,16 +123,17 @@ public sealed partial class EffigiJob
         var (file, word, before, copy) = (to.ImageFile, EffigiTools.Word(to.ImageFormat), Progress, from.IsImageTarget);
         var again = copy ? $"The raw working copy is kept ({from.Target}): press Go on, and Effigi makes it out of that without copying the disk again." : "Press Next to start again.";
         if (File.Exists(file) || Directory.Exists(file)) throw Failed("A file with this name is already there. Change the name. Nothing was written.");
+        if (EffigiEwf.Is(to.ImageFormat) && EffigiEwf.Taken(file)) throw Failed("Parts of an E01 with this name are already there. Change the name. Nothing was written.");
         stopText = $"Stopped. The {word} was not finished, so it was deleted. {again}";
         List<EffigiStep> steps;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            steps = to.ImageFormat switch { "zst" => MakeZstd(from, stop), "clonezilla" => MakeClonezilla(from, stop), _ => MakeQemu(from, copy, stop) };
+            steps = to.ImageFormat switch { "zst" => MakeZstd(from, stop), "clonezilla" => MakeClonezilla(from, stop), "e01" or "ex01" => MakeEwf(from, stop), _ => MakeQemu(from, copy, stop) };
         }
         catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException)
         {
-            Delete(file);
+            Delete([.. EffigiEwf.Is(to.ImageFormat) ? EffigiEwf.Parts(file) : [file]]);
             if (e is OperationCanceledException) throw;
             Log("ERROR " + e);
             throw Failed($"The {word} could not be made: {e.Message.TrimEnd('.')}. The half {(to.ImageFormat == "clonezilla" ? "folder" : "file")} was deleted. {again}");
@@ -234,6 +236,88 @@ public sealed partial class EffigiJob
             """);
     }
 
+    private List<EffigiStep> MakeEwf(EffigiDisk from, CancellationToken stop)
+    {
+        var (file, name, word) = (to.ImageFile, Path.GetFileName(to.ImageFile), EffigiTools.Word(to.ImageFormat));
+        var (packed, check) = ("Packed into " + word, "Checked the " + word);
+        Doing("Packing into " + word, name);
+        // Read here as well: what the program read is never taken on its word alone.
+        using var both = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var hash = sha.Length > 0 ? Task.FromResult(sha) : Task.Run(() => Sha(from, both.Token), CancellationToken.None);
+        (string Md5, string Sha) said;
+        try { said = EffigiEwf.Pack(from.Target, from.Size, old.Sector, file, ask.Ewf, ask.Notes, Percent, stop); }
+        catch
+        {
+            both.Cancel();
+            Task.WaitAny(hash);
+            throw;
+        }
+        var went = hash.GetAwaiter().GetResult();
+        Log($"packed: MD5 {said.Md5}, SHA-256 {said.Sha}");
+        if (EffigiEwf.Parts(file) is not { Count: > 0 } parts) throw new IOException($"ewfacquire said it was done, but no {word} file is there");
+        if (said.Sha != went) throw Wrong(packed, $"SHA-256 {went} was to go in, but {said.Sha} did");
+        Doing("Checking the " + word, name);
+        (string Md5, string Sha) back;
+        try { back = EffigiEwf.Verify(file, Percent, stop); } catch (IOException e) { throw Wrong(check, "reading it back failed: " + e.Message); }
+        if (back.Sha != went) throw Wrong(check, $"it holds SHA-256 {back.Sha}, but {went} went in");
+        var (inside, why) = EffigiEwf.Read(file);
+        if (inside is null) throw Wrong(check, why.TrimEnd('.'));
+        if (inside.Size != from.Size) throw Wrong(check, $"it holds a disk of {inside.Size} bytes, but {from.Size} went in");
+        if (inside.Md5 != said.Md5) throw Wrong(check, $"the MD5 stored inside it is {inside.Md5}, but that of what went in is {said.Md5}");
+        try { File.WriteAllText(EwfReportFile = file + ".effigi-e01.txt", EwfReport(parts, inside, back.Sha)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("report not written: " + e.Message); }
+        return [new(packed, true, $"{parts.Count} file(s), {Words.Size(parts.Sum(p => new FileInfo(p).Length))}, compression {ask.Ewf.Compression}"), new(check, true, $"read back whole: SHA-256 {back.Sha} is what went in; MD5 stored inside {inside.Md5}")];
+    }
+
+    private static string Sha(EffigiDisk from, CancellationToken stop)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var s = new FileStream(from.Target, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var b = new byte[4 << 20];
+        for (long at = 0; at < from.Size; at += b.Length)
+        {
+            stop.ThrowIfCancellationRequested();
+            var n = (int)Math.Min(b.Length, from.Size - at);
+            s.ReadExactly(b, 0, n);
+            hash.AppendData(b, 0, n);
+        }
+        return System.Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    private string EwfReport(IReadOnlyList<string> parts, EffigiEwf.Inside inside, string hash)
+    {
+        var from = ask.Old.ImageFile.Length > 0 ? ask.Old.ImageFile : $"disk {old.Number} {old.Model} {old.Serial}, by way of a raw working copy";
+        var bytes = parts.Sum(p => new FileInfo(p).Length);
+        static string Or(string s) => s.Length > 0 ? s : "(left empty)";
+        return Ascii($"""
+            EFFIGI E01 REPORT
+            =================
+            Made by Effigi in Spoke-Generalmajor. This is a plain text file; the numbers are exact.
+
+              Started:        {Started:yyyy-MM-dd HH:mm:ss}
+              Ended:          {DateTime.Now:yyyy-MM-dd HH:mm:ss}
+              File:           {parts[0]}{(parts.Count > 1 ? $" and {parts.Count - 1} more part(s), to {Path.GetFileName(parts[^1])}" : "")}
+              Size on disk:   {bytes} bytes ({Words.Size(bytes)}) in {parts.Count} file(s)
+              Format:         {(to.ImageFormat == "ex01" ? "Ex01 (EnCase 7, version 2). EXPERIMENTAL: libewf calls its Ex01 writing work in progress." : "E01 (EnCase 6)")}
+              Made from:      {from}
+              Compression:    {ask.Ewf.Compression}; parts of at most {(ask.Ewf.PartBytes == EffigiEwf.OneFile ? "any size (one file)" : ask.Ewf.Part)}
+              Disk inside:    {inside.Size} bytes, {inside.Sector}-byte sectors
+              Case number:    {Or(inside.Case)}
+              Evidence number: {Or(inside.Evidence)}
+              Examiner:       {Or(inside.Examiner)}
+              Description:    {Or(inside.Description)}
+              Notes:          {Or(inside.Notes)}
+              (These five are stored inside the E01, as read back from it.)
+              MD5, stored inside the E01:  {inside.Md5}
+              SHA-256 of the disk inside:  {hash} (in this report only: the E01 format as libewf writes it stores MD5 alone)
+              Checked:        read back whole by ewfverify: every block passed its checksum, the MD5 stored inside matches, and the SHA-256 equals that of the data that went in{(sha.Length > 0 ? " and the hash of the copy" : "")}.
+              Tool:           {EffigiEwf.About("ewfacquire.exe")}
+              Tool:           {EffigiEwf.About("ewfverify.exe")}
+
+            The E01 tools are libewf 20260924, built from source for Generalmajor (its author marks the release experimental).
+
+            """);
+    }
+
     // ---- one image file into another
 
     private void Convert(CancellationToken stop)
@@ -248,12 +332,12 @@ public sealed partial class EffigiJob
         log = Path.Combine(Folder, "effigi.log");
         var kind = old.ImageFormat;
         Log($"START convert {old.ImageFile} -> {to.ImageFile}");
-        var need = EffigiImages.Need(old, null, to.ImageFormat, "", true).Bytes;
-        if (EffigiImages.TargetWhy(old, to.ImageFile, ask.Volumes(), need) is { Count: > 0 } no) throw Failed(string.Join(' ', no) + " Nothing was written.");
+        var need = EffigiImages.Need(old, null, to.ImageFormat, "", true, ask.Ewf.Compression == "none").Bytes;
+        if (EffigiImages.TargetWhy(old, to.ImageFile, ask.Volumes(), need, part: ask.Ewf.PartBytes) is { Count: > 0 } no) throw Failed(string.Join(' ', no) + " Nothing was written.");
         // qemu-img makes one of its kinds out of another by itself.
         if (!EffigiImages.Own.Contains(kind) && !(EffigiTools.IsQemu(kind) && EffigiTools.IsQemu(to.ImageFormat))) Unpack(stop);
         var kept = new EffigiStep("Source file", true, "kept, not changed");
-        var done = $"Converted into {to.ImageFormat} and compared: the result holds the same disk as the source. The source file is kept.";
+        var done = $"Converted into {(EffigiEwf.Is(to.ImageFormat) ? EffigiTools.Word(to.ImageFormat) : to.ImageFormat)} and compared: the result holds the same disk as the source. The source file is kept.";
         if (!EffigiImages.Own.Contains(to.ImageFormat))
         {
             Steps = [.. Make(old, stop), kept];

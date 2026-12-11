@@ -6,7 +6,7 @@ using Generalmajor.Engine;
 
 namespace Generalmajor.Tests;
 
-// Images of other kinds, made and read by the real qemu-img, zstd and xz. They are looked for in the folder that the
+// Images of other kinds, made and read by the real qemu-img, zstd, xz and libewf's programs. They are looked for in the folder that the
 // environment variable GENERALMAJOR_TOOLS names, else in publish\tools of this solution ("dotnet publish" puts them there).
 // Where they are not found, the tests that need them pass without having tested anything.
 public sealed partial class EffigiTests
@@ -23,7 +23,7 @@ public sealed partial class EffigiTests
     private static bool WithTools()
     {
         EffigiTools.Folder = tools;
-        return File.Exists(EffigiTools.QemuImg) && File.Exists(EffigiTools.Zstd) && File.Exists(EffigiTools.Xz);
+        return File.Exists(EffigiTools.QemuImg) && File.Exists(EffigiTools.Zstd) && File.Exists(EffigiTools.Xz) && EffigiEwf.Missing.Length == 0;
     }
 
     /// <summary>Like a used disk of 4 MiB: a partition table, and data among empty space.</summary>
@@ -48,7 +48,7 @@ public sealed partial class EffigiTests
         return File.ReadAllBytes(raw);
     }
 
-    private void NothingLeft() => Assert.DoesNotContain(Directory.GetFiles(dir, "*.effigi-*", SearchOption.AllDirectories), f => !f.EndsWith(".effigi-report.txt", StringComparison.Ordinal));
+    private void NothingLeft() => Assert.DoesNotContain(Directory.GetFiles(dir, "*.effigi-*", SearchOption.AllDirectories), f => !f.EndsWith(".effigi-report.txt", StringComparison.Ordinal) && !f.EndsWith(".effigi-e01.txt", StringComparison.Ordinal));
 
     // ---- made
 
@@ -155,6 +155,8 @@ public sealed partial class EffigiTests
     [InlineData("img.zst", "Checking the zstd file")]
     [InlineData("clonezilla", "Writing the Clonezilla image")]
     [InlineData("clonezilla", "Checking the Clonezilla image")]
+    [InlineData("E01", "Packing into E01")]
+    [InlineData("E01", "Checking the E01")]
     public void With_the_programs_a_stop_keeps_the_raw_copy_and_Go_on_only_makes_the_file(string format, string phase)
     {
         if (!WithTools()) return;
@@ -272,6 +274,7 @@ public sealed partial class EffigiTests
             case "dmg": File.WriteAllBytes(file, Dmg(disk)); break;
             case "img.gz": File.WriteAllBytes(file, Gzip(disk)); break;
             case "img.xz": File.WriteAllBytes(file, Bundled(EffigiTools.Xz, "-c", "-0", raw)); break;
+            case "E01" or "Ex01": Bundled(Path.Combine(EffigiTools.Folder, "ewf", "ewfacquire.exe"), "-u", "-f", kind == "E01" ? "encase6" : "encase7-v2", "-t", EffigiEwf.Name(Path.Combine(dir, "sample")), EffigiEwf.Name(raw)); break;
             case "img.zst": File.WriteAllBytes(file, Bundled(EffigiTools.Zstd, "-c", "-q", "-1", raw)); break;
             case "split.vmdk" or "flat.vmdk": Bundled(EffigiTools.QemuImg, "convert", "-f", "raw", "-O", "vmdk", "-o", "subformat=" + (kind == "split.vmdk" ? "twoGbMaxExtentSparse" : "monolithicFlat"), raw, file); break;
             default: Bundled(EffigiTools.QemuImg, "convert", "-f", "raw", "-O", kind switch { "vhd" => "vpc", "hdd" or "hds" => "parallels", _ => kind }, raw, file); break;
@@ -297,6 +300,8 @@ public sealed partial class EffigiTests
     [InlineData("img.gz")]
     [InlineData("img.xz")]
     [InlineData("img.zst")]
+    [InlineData("E01")]
+    [InlineData("Ex01")]
     public void With_the_programs_an_image_of_another_kind_is_read(string kind)
     {
         if (!WithTools()) return;
@@ -312,7 +317,7 @@ public sealed partial class EffigiTests
         Same(disk, inside.AsSpan(0, disk.Length));
         Only(0, inside.AsSpan(disk.Length));
         // Known by its bytes, under any name.
-        if (kind is not ("vhd" or "split.vmdk" or "flat.vmdk"))
+        if (kind is not ("vhd" or "split.vmdk" or "flat.vmdk" or "E01" or "Ex01"))
         {
             File.Copy(file, Path.Combine(dir, "unnamed.bin"));
             Assert.Equal(d.ImageFormat, EffigiImages.Source(Path.Combine(dir, "unnamed.bin")).Disk!.ImageFormat);
@@ -324,6 +329,7 @@ public sealed partial class EffigiTests
     [Theory]
     [InlineData("vhdx")]
     [InlineData("img.gz")]
+    [InlineData("E01")]
     public void With_the_programs_an_image_of_another_kind_goes_onto_a_disk(string kind)
     {
         if (!WithTools()) return;
@@ -362,6 +368,7 @@ public sealed partial class EffigiTests
     [InlineData("img.gz")]
     [InlineData("img.xz")]
     [InlineData("img.zst")]
+    [InlineData("E01")]
     public void With_the_programs_an_image_that_is_cut_short_or_damaged_makes_nothing(string kind)
     {
         if (!WithTools()) return;
@@ -369,7 +376,7 @@ public sealed partial class EffigiTests
         var b = File.ReadAllBytes(file);
         Write("cut." + kind, b[..^(b.Length / 3)]);
         // Only these carry a checksum of every byte.
-        if (kind.StartsWith("img.", StringComparison.Ordinal))
+        if (kind.StartsWith("img.", StringComparison.Ordinal) || kind == "E01")
         {
             b[200_000] ^= 0x55;
             Write("bad." + kind, b);
@@ -484,6 +491,7 @@ public sealed partial class EffigiTests
         Assert.Throws<EffigiException>(() => EffigiTools.Image(name, "vhdx"));
         Assert.Throws<EffigiException>(() => EffigiTools.Convert(EffigiTools.Image(plain, "img", 512), name, "vhdx", _ => { }, default));
         Assert.Throws<EffigiException>(() => EffigiTools.Pack(_ => { }, 0, name, 1, default));
+        Assert.Throws<EffigiException>(() => EffigiEwf.Name(name));
         Assert.Throws<EffigiException>(() => EffigiTools.Unpack(name, "zst", _ => true, default));
         Assert.NotEmpty(EffigiImages.TargetWhy(Real(1, 100L << 30), name + ".vhdx", Volume(dir)));
         Assert.False(EffigiImages.About(name).Ok);

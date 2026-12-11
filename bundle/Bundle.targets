@@ -5,6 +5,9 @@
     <!-- Ianitor's own source, patches and build script, built here: never the standard one, and Ianitor's published one lacks the two newest patches. -->
     <BundledProgram Include="testdisk" Ext="zip" To="testdisk" Take="**\*" Sha256="d9ba0907efc9e47a8b6f00f355da7e0fa34b44a94c4d74f02552f44422e3205b"
                     Have="testdisk.zip" />
+    <!-- libewf's four programs, built here as Ianitor builds them: it publishes none. -->
+    <BundledProgram Include="ewf" Ext="zip" To="ewf" Take="**\*" Sha256="204b8b4a28b3ce201469acf906277996b6f4749ee1e4b354b55d7dd22c0f5950"
+                    Have="ewf.zip" />
     <BundledProgram Include="qemu" Ext="zip" To="qemu" Take="**\*" Sha256="96dcd8b64bfea0d8d65044cb332bf3db577863672e0fdf22365669de8a7c6bd4"
                     Url="https://github.com/Erlbon/Ianitor/releases/download/tools-2026-12-05/effigi-qemu.zip" />
     <!-- Only its Python: the rest is another tool's. -->

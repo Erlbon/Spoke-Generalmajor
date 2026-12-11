@@ -9,7 +9,7 @@ namespace Generalmajor.App;
 /// <summary>Copies a disk to a new disk or an image file. The two columns at the top stay on screen; the one band below them changes.</summary>
 internal sealed partial class EffigiForm : ToolForm, IPictures
 {
-    private sealed record Status(string Phase = "", string Area = "", EffigiProgress? Progress = null, string Message = "", string Folder = "", string Report = "", IReadOnlyList<EffigiStep>? Steps = null);
+    private sealed record Status(string Phase = "", string Area = "", EffigiProgress? Progress = null, string Message = "", string Folder = "", string Report = "", string EwfReport = "", IReadOnlyList<EffigiStep>? Steps = null);
 
     private readonly Launch launch;
     private readonly IStorage storage;
@@ -34,7 +34,8 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
     private bool fromImage, toImage, toPathAuto = true, everyByte, verify, fresh, codeFromSerial;
     private EffigiVolume? toVol;
     private string toPath = "", toFormat = "vhd", toSpecial = "", level = "normal", looking = "", code = "", typed = "", notes = "", note = "";
-    private bool noteBad;
+    private EffigiEvidence ewf = new();
+    private bool noteBad, examinerRead;
     private EffigiFolder.Info? resume;
     private int count = 10;
 
@@ -162,6 +163,8 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
     private void SetChoices(int keep)
     {
         to = null;
+        // A .vhd, the first choice, cannot hold every disk: no volume could be picked, and so no other kind.
+        if (toVol is null && toFormat == "vhd" && old is { } o && (o.Sector != 512 || o.Size > 2040L << 30)) toFormat = "img";
         if (toImage) UpdateToImage();
         else if (disks.FirstOrDefault(d => d.Number == keep) is { } d)
         {
@@ -206,13 +209,13 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         try { return EffigiImages.Stub(old, path); } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
     }
 
-    private long Need(EffigiVolume v) => old is null ? 0 : EffigiImages.Need(old, null, toFormat, v.FileSystem, EveryByte || IsConvert).Bytes;
+    private long Need(EffigiVolume v) => old is null ? 0 : EffigiImages.Need(old, null, toFormat, v.FileSystem, EveryByte || IsConvert, ewf.Compression == "none").Bytes;
 
     /// <summary>Why this volume cannot hold the image: the first reason only.</summary>
     private string VolumeWhy(EffigiVolume v)
     {
         var o = old ?? new EffigiDisk { Disk = new() { Number = -9 } };
-        return EffigiImages.TargetWhy(o, EffigiImages.PathOn(v, o, toFormat), volumes, Need(v)).FirstOrDefault() ?? "";
+        return EffigiImages.TargetWhy(o, EffigiImages.PathOn(v, o, toFormat), volumes, Need(v), part: ewf.PartBytes).FirstOrDefault() ?? "";
     }
 
     /// <summary>Every reason the chosen pair cannot be copied.</summary>
@@ -220,7 +223,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
     {
         if (old is null || to is null) return [];
         var why = old.Refuse.Concat(EffigiDisk.NewWhy(old, to)).ToList();
-        if (to.IsImageTarget) why.AddRange(EffigiImages.TargetWhy(old, to.ImageFile, volumes, EffigiImages.VolumeOf(to.ImageFile, volumes) is { } v ? Need(v) : 0, resume is not null && !fresh && !IsConvert));
+        if (to.IsImageTarget) why.AddRange(EffigiImages.TargetWhy(old, to.ImageFile, volumes, EffigiImages.VolumeOf(to.ImageFile, volumes) is { } v ? Need(v) : 0, resume is not null && !fresh && !IsConvert, ewf.PartBytes));
         if (!Pc.IsAdmin && (!old.IsFile || !to.IsFile)) why.Add("A disk can only be copied from or to as administrator. Close Effigi, press Restart as administrator in Disk Generalmajor, and open Effigi again.");
         return why.Distinct().ToList();
     }
@@ -270,7 +273,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         ShowAll();
     }
 
-    private const string Endings = "*.vhdx;*.vhd;*.img;*.qcow2;*.vmdk;*.vdi;*.hdd;*.hds;*.dmg;*.gz;*.xz;*.zst;*.qed;*.qcow;*.bochs;*.cloop;*.raw;*.dd;*.bin;*.iso";
+    private const string Endings = "*.vhdx;*.vhd;*.img;*.qcow2;*.vmdk;*.vdi;*.hdd;*.hds;*.dmg;*.e01;*.ex01;*.gz;*.xz;*.zst;*.qed;*.qcow;*.bochs;*.cloop;*.raw;*.dd;*.bin;*.iso";
 
     private void PickOtherImage()
     {
@@ -456,6 +459,13 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             o.IdLine = false;
             lines.Add("In " + Path.GetDirectoryName(d.ImageFile));
             if (d.ImageFormat == "clonezilla" && !d.IsImageTarget) lines.Add("Partclone images of one disk. Experimental support: not yet tried on a real Clonezilla image.");
+            // What is written inside it.
+            if (!d.IsImageTarget && EffigiEwf.Is(d.ImageFormat) && EffigiEwf.Read(d.ImageFile).Inside is { } x)
+            {
+                var said = new[] { ("case number ", x.Case), ("evidence number ", x.Evidence), ("examiner ", x.Examiner) }.Where(s => s.Item2.Length > 0).Select(s => s.Item1 + s.Item2).ToList();
+                lines.Add(said.Count > 0 ? $"Inside: {string.Join(", ", said)}." : "Inside: no case number, evidence number or examiner.");
+                lines.Add(x.Md5.Length > 0 ? "MD5 stored inside: " + x.Md5 : "No MD5 is stored inside.");
+            }
             var running = step is not ("pick" or "confirm" or "countdown");
             lines.Add(!d.IsImageTarget ? $"A disk of {Words.Size(d.Size)}, {d.Sector}-byte sectors" + (d.Parts.Count > 0 ? ", " + d.Shown.ShortId : "")
                 : !IsConvert && !EffigiImages.Own.Contains(d.ImageFormat) ? running ? "The copy goes into a raw working copy first, which is then packed into this file and checked."
@@ -564,26 +574,38 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         y += 34;
         if (formats.Select(Needs).Where(n => n.Length > 0).Distinct().ToList() is { Count: > 0 } needs)
             y = Put(Dim($"Effigi cannot make the grey ones yet: {(needs.Count == 1 ? "that needs a program that is" : "those need programs that are")} not here ({string.Join(", ", needs)}).", width - 8, new(4, y))).Bottom + 6;
-        if (toFormat is "zst" or "clonezilla")
+        void Choose(string label, IEnumerable<(string Value, string Text)> all, string now, Action<string> set)
         {
-            x = Math.Max(118, Put(Dim("Compression:", width, new(4, y + 5))).Right + 6);
-            foreach (var (l, text) in new[] { ("fast", "Fast"), ("normal", "Normal"), ("best", "Smallest (slow)") })
+            x = Math.Max(118, Put(Dim(label, width, new(4, y + 5))).Right + 6);
+            foreach (var (value, text) in all)
             {
                 var b = new Choice(text, 28);
                 if (x + b.Width > width && x > 118) (x, y) = (118, y + 34);
                 b.Location = new(x, y);
                 x += b.Width + 6;
-                b.Show(level == l, true, Teal);
+                b.Show(value == now, true, Teal);
                 b.Click += (_, _) =>
                 {
-                    level = l;
+                    set(value);
                     ShowAll();
                 };
                 list.Controls.Add(b);
             }
             y += 34;
         }
-        var made = toFormat == "clonezilla" ? "Clonezilla image" : $".{toFormat} file";
+        if (toFormat is "zst" or "clonezilla") Choose("Compression:", [("fast", "Fast"), ("normal", "Normal"), ("best", "Smallest (slow)")], level, l => level = l);
+        if (EffigiEwf.Is(toFormat))
+        {
+            Choose("Compression:", [("none", "None"), ("fast", "Fast"), ("best", "Best")], ewf.Compression, c => ewf = ewf with { Compression = c });
+            Choose("Parts of at most:", EffigiEvidence.Sizes.Select(s => (s.Name, s.Name)), ewf.Part, p => ewf = ewf with { Part = p });
+        }
+        if (toFormat == "ex01")
+        {
+            var warn = Dim("Ex01 is experimental: the program that writes it (libewf) calls its Ex01 writing work in progress. Use E01 unless Ex01 is asked for.", width - 8, new(4, y));
+            warn.ForeColor = Theme.Warn;
+            y = Put(warn).Bottom + 6;
+        }
+        var made = toFormat is "clonezilla" or "e01" or "ex01" ? EffigiTools.Word(toFormat) : $".{toFormat} file";
         var raw = old is null ? 0 : EffigiImages.Need(old, null, "img", v.FileSystem, EveryByte).Bytes;
         var need = $"Needs {(EffigiImages.Own.Contains(toFormat) ? "about" : "up to")} {Words.Size(Need(v))} on {v.Name} ({Words.Size(v.Free)} free)";
         y = Put(Dim(old is null ? "Pick the From disk first: the room the image needs is then shown here."
@@ -606,8 +628,9 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         var request = new EffigiRequest
         {
             Old = old, New = to.IsImageTarget ? null : to, NewImage = to.IsImageTarget ? to.ImageFile : "", Root = Root, EveryByte = EveryByte, Fresh = fresh, Verify = EveryByte && verify,
-            Notes = EveryByte ? notes : "", Volumes = Volumes, Level = level, Esxi = toSpecial == "esxi",
+            Notes = EveryByte || EffigiEwf.Is(to.ImageFormat) ? notes : "", Ewf = ewf, Volumes = Volumes, Level = level, Esxi = toSpecial == "esxi",
         };
+        if (EffigiEwf.Is(to.ImageFormat)) SaveExaminer();
         (stop, job) = (new(), new(storage, request));
         (status, note, domain, copied, unread) = (new(), "", [], [], []);
         (jobStart, lastWord, mapRead, fresh, step) = (DateTime.Now, DateTime.Now, DateTime.MinValue, false, "copying");
@@ -619,6 +642,27 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         ShowAll();
     }
 
+    /// <summary>The examiner's name, kept for the next time.</summary>
+    private string ExaminerFile => Root.Length > 0 ? Path.Combine(Root, "effigi-examiner.txt") : "";
+
+    private void ReadExaminer()
+    {
+        if (examinerRead) return;
+        examinerRead = true;
+        try { if (ewf.Examiner.Length == 0 && File.Exists(ExaminerFile)) ewf = ewf with { Examiner = (File.ReadLines(ExaminerFile).FirstOrDefault() ?? "").Trim() }; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private void SaveExaminer()
+    {
+        // It only has to be typed again when that cannot be written.
+        try
+        {
+            Directory.CreateDirectory(Root);
+            File.WriteAllText(ExaminerFile, ewf.Examiner.Trim());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     private void StopJob()
     {
         stop?.Cancel();
@@ -626,7 +670,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         ShowBand();
     }
 
-    private static Status StatusOf(EffigiJob j) => new(j.Phase, j.Area, j.Progress, j.Message, j.Folder, j.ReportFile, j.Steps);
+    private static Status StatusOf(EffigiJob j) => new(j.Phase, j.Area, j.Progress, j.Message, j.Folder, j.ReportFile, j.EwfReportFile, j.Steps);
 
     private void Look()
     {
