@@ -153,6 +153,8 @@ public sealed partial class EffigiTests
     [InlineData("qcow2", "Making the qcow2 file")]
     [InlineData("img.zst", "Packing into zstd")]
     [InlineData("img.zst", "Checking the zstd file")]
+    [InlineData("clonezilla", "Writing the Clonezilla image")]
+    [InlineData("clonezilla", "Checking the Clonezilla image")]
     public void With_the_programs_a_stop_keeps_the_raw_copy_and_Go_on_only_makes_the_file(string format, string phase)
     {
         if (!WithTools()) return;
@@ -165,8 +167,8 @@ public sealed partial class EffigiTests
         var said = Run(job, stop.Token);
         // The work may be over before the stop is seen: then there is nothing to go on with.
         if (said.StartsWith("done: ", StringComparison.Ordinal)) return;
-        Assert.StartsWith($"stopped: Stopped. The {(format == "qcow2" ? "qcow2" : "zstd")} file was not finished, so it was deleted.", said);
-        Assert.False(File.Exists(file));
+        Assert.StartsWith($"stopped: Stopped. The {EffigiTools.Word(EffigiImages.FormatOf(file))} was not finished, so it was deleted.", said);
+        Assert.False(File.Exists(file) || Directory.Exists(file));
         Assert.Equal(OldSize, new FileInfo(file + EffigiImages.Working).Length);
         var read = 0;
         var again = new EffigiJob(s, ask) { Open = Pretend.FromLater((_, _) => read++) };

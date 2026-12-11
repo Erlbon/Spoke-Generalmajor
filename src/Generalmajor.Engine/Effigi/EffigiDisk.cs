@@ -239,7 +239,7 @@ public sealed record EffigiDisk
     {
         if (IsFile)
         {
-            return !File.Exists(Target) ? $"The image {Target} is gone." : EffigiImages.DiskSize(this) != Size ? $"The image {Target} changed." : "";
+            return !File.Exists(Target) && !Directory.Exists(Target) ? $"The image {Target} is gone." : EffigiImages.DiskSize(this) != Size ? $"The image {Target} changed." : "";
         }
         return storage.Again(Number) is not { } d || d.UniqueId != Disk.UniqueId || d.Size != Size || d.Model != Model || d.Serial.Trim() != Serial
             ? $"Disk {Number} changed since it was picked (was a disk plugged in or out?). Nothing was done." : "";

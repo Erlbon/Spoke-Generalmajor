@@ -31,6 +31,7 @@ internal sealed partial class EffigiForm
             (toImage, toVol) = (true, null);
             toVol = volumes.FirstOrDefault(v => VolumeWhy(v).Length == 0);
             SetChoices(-1);
+            if (launch.Value("--format") is { Length: > 0 } format) SetFormat(format);
         }
         else if (state == "pick-image-from")
         {

@@ -27,8 +27,11 @@ public static partial class EffigiTools
 
     public static bool IsPacked(string format) => format is "gz" or "xz" or "zst";
 
-    /// <summary>The packed image's kind in words, for the messages.</summary>
-    public static string Word(string format) => format switch { "gz" => "gzip", "zst" => "zstd", "vpc" => "vhd", _ => format };
+    /// <summary>The image's kind in words, for the messages.</summary>
+    public static string Word(string format) => format switch { "gz" => "gzip file", "zst" => "zstd file", "vpc" => "vhd file", "clonezilla" => "Clonezilla image", _ => format + " file" };
+
+    /// <summary>zstd's own number for a level.</summary>
+    internal static int Level(string level) => level switch { "fast" => 1, "best" => 19, _ => 3 };
 
     [GeneratedRegex(@"^([A-Za-z]:\\|\\\\[^.?\\])")]
     private static partial Regex Ordinary();
@@ -51,19 +54,36 @@ public static partial class EffigiTools
         })!;
         void Kill() { try { p.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } }
         using var asked = stop.Register(Kill);
+        var fed = Task.CompletedTask;
         try
         {
             var said = p.StandardError.ReadToEndAsync(CancellationToken.None);
-            try { write?.Invoke(p.StandardInput.BaseStream); p.StandardInput.Close(); }
-            catch (IOException) when (p.WaitForExit(2000)) { }
-            if (!read(p.StandardOutput.BaseStream)) Kill();
+            // In a thread of its own, or its reading and its talking would wait for each other.
+            fed = Task.Run(() =>
+            {
+                using var to = p.StandardInput.BaseStream;
+                try { write?.Invoke(to); }
+                catch
+                {
+                    Kill();
+                    throw;
+                }
+            }, CancellationToken.None);
+            var enough = !read(p.StandardOutput.BaseStream);
+            if (enough) Kill();
             p.WaitForExit();
             stop.ThrowIfCancellationRequested();
             var lines = said.Result.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            // One that has ended reads no more: its own words say why.
+            try { fed.GetAwaiter().GetResult(); } catch (IOException) when (enough || lines.Length > 0 && p.ExitCode != 0) { }
             var why = string.Join(' ', lines.TakeLast(2));
             return (p.ExitCode, why.Length > 0 ? why.TrimEnd('.') : $"{Path.GetFileName(program)} ended with the code {p.ExitCode}");
         }
-        finally { Kill(); }
+        finally
+        {
+            Kill();
+            Task.WaitAny(fed);
+        }
     }
 
     private static string Text(string program, params string[] args)
@@ -165,17 +185,21 @@ public static partial class EffigiTools
     /// <summary>What is inside a packed file, handed on as it is read. An <see cref="IOException"/> when the file is damaged: each kind carries a checksum of its own.</summary>
     internal static void Unpack(string path, string format, Func<Stream, bool> read, CancellationToken stop)
     {
-        path = Plain(path);
+        using var file = new FileStream(Plain(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        Unpack(file, format, read, stop);
+    }
+
+    internal static void Unpack(Stream file, string format, Func<Stream, bool> read, CancellationToken stop)
+    {
         if (format == "gz")
         {
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var inside = new GZipStream(file, CompressionMode.Decompress);
             try { read(inside); } catch (InvalidDataException e) { throw new IOException(e.Message, e); }
             return;
         }
         var all = true;
-        string[] args = format == "xz" ? ["-d", "-c", "-q", "--", path] : ["-d", "-c", "-q", "--long=31", "--", path];
-        var (code, said) = Run(format == "xz" ? Xz : Zstd, args, s => all = read(s), stop);
+        string[] args = format == "xz" ? ["-d", "-c", "-q"] : ["-d", "-c", "-q", "--long=31"];
+        var (code, said) = Run(format == "xz" ? Xz : Zstd, args, s => all = read(s), stop, file.CopyTo);
         if (all && code != 0) throw new IOException(said);
     }
 
@@ -221,10 +245,10 @@ public static partial class EffigiTools
         return n;
     }
 
-    /// <summary>Packs what "write" gives. The level is zstd's own number.</summary>
+    /// <summary>Packs what "write" gives; zstd is told its size where that is known. The level is zstd's own number.</summary>
     internal static void Pack(Action<Stream> write, long size, string to, int level, CancellationToken stop)
     {
-        var (code, said) = Run(Zstd, ["-q", "-f", "-T0", "-" + level, "--stream-size=" + size, "-o", Plain(to)], s => { s.CopyTo(Stream.Null); return true; }, stop, write);
+        var (code, said) = Run(Zstd, ["-q", "-f", "-T0", "-" + level, .. size > 0 ? new[] { "--stream-size=" + size } : [], "-o", Plain(to)], s => { s.CopyTo(Stream.Null); return true; }, stop, write);
         if (code != 0) throw new IOException(said);
     }
 }

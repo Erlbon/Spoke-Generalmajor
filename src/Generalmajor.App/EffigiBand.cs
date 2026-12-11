@@ -67,21 +67,29 @@ internal sealed partial class EffigiForm
         order.AddRange(parts.Where(p => !order.Contains(p)).ToList());
         var move = EffigiPlan.MoveOf(o, t);
         return order.Select((p, i) => $"{i + 1}. {p.Label}, {Words.Size(p.Size)}: "
-            + (p.IsNtfs ? o.WholeOnly ? o.ImageFormat == "img" ? "NTFS in a .img file: copied whole" : $"copied whole, from the {EffigiTools.Word(o.ImageFormat)} file" : "NTFS: only the used space" : p.Kind != "msr" && p.Fs.Length > 0 ? p.Fs + ": copied whole" : "copied whole") + (move?.Index == p.Index ? ", to the end of the To disk" : "")).ToList();
+            + (p.IsNtfs ? o.WholeOnly ? o.ImageFormat == "img" ? "NTFS in a .img file: copied whole" : $"copied whole, from the {EffigiTools.Word(o.ImageFormat)}" : "NTFS: only the used space" : p.Kind != "msr" && p.Fs.Length > 0 ? p.Fs + ": copied whole" : "copied whole") + (move?.Index == p.Index ? ", to the end of the To disk" : "")).ToList();
     }
 
     /// <summary>What happens when an image of another kind is read or made.</summary>
     private IEnumerable<string> KindRows()
     {
         var (o, t) = (old!, to!);
+        var where = $"beside it, beside the result, or {(Pc.IsPe ? "on the stick" : "in Effigi's copies folder")}: wherever there is room";
         if (o.ImageFile.Length > 0 && !EffigiImages.Own.Contains(o.ImageFormat) && !(IsConvert && EffigiTools.IsQemu(o.ImageFormat) && EffigiTools.IsQemu(t.ImageFormat)))
-            yield return $"The {EffigiTools.Word(o.ImageFormat)} file is first unpacked into a raw working file of {Words.Size(o.Size)} (beside it, beside the result, or {(Pc.IsPe ? "on the stick" : "in Effigi's copies folder")}: wherever there is room), and checked as it is unpacked. The working file is deleted when the job has ended; the image file itself is only read.";
+            yield return o.ImageFormat == "clonezilla" ? $"The Clonezilla image is first rebuilt as a raw disk file of {Words.Size(o.Size)} ({where}), and every checksum in its partclone images is checked as it is read. The working file is deleted when the job has ended; the image folder itself is only read. Experimental support: Effigi has not yet read an image made by a real Clonezilla."
+                : $"The {EffigiTools.Word(o.ImageFormat)} is first unpacked into a raw working file of {Words.Size(o.Size)} ({where}), and checked as it is unpacked. The working file is deleted when the job has ended; the image file itself is only read.";
         if (!t.IsImageTarget) yield break;
         if (IsConvert && (toSpecial.Length > 0 || t.ImageFormat == "hdd"))
             yield return $"Experimental: Effigi makes this file and reads it back, but has not tried it on {toSpecial switch { "esxi" => "ESXi", "azure" => "Azure", _ => "Parallels" }}.";
         if (EffigiImages.Own.Contains(t.ImageFormat)) yield break;
         var word = EffigiTools.Word(t.ImageFormat);
-        if (!IsConvert) yield return $"The copy goes into a raw working copy first. The {word} file is made from that, read back whole and checked, and only then is the working copy deleted.{(t.ImageFormat == "zst" ? " A text report is written beside the zstd file." : "")}";
+        if (t.ImageFormat == "clonezilla")
+        {
+            if (!IsConvert) yield return "The copy goes into a raw working copy first. That is written into the Clonezilla image folder, the folder is read back and checked against the raw copy, and only then is the working copy deleted.";
+            yield return "The folder holds one zstd-packed image per partition; NTFS partitions hold their used clusters only, every other file system is saved whole. Experimental support: it is built to the format Clonezilla restores, but a real Clonezilla has not yet restored one made by Effigi.";
+        }
+        else if (!IsConvert) yield return $"The copy goes into a raw working copy first. The {word} is made from that, read back whole and checked, and only then is the working copy deleted.{(t.ImageFormat == "zst" ? " A text report is written beside the zstd file." : "")}";
+        if (t.ImageFormat == "clonezilla" && EveryByte) yield return "A Clonezilla image holds the partitions only, and of NTFS only what is used. For TestDisk or as evidence, take .img or zstd.";
         if (!IsConvert && !EveryByte && t.ImageFormat == "zst") yield return "Only the used space is copied, so the zstd file holds zeros where the disk is empty and its hash is not the disk's own. For an evidence copy, tick Copy every byte.";
     }
 
@@ -114,8 +122,8 @@ internal sealed partial class EffigiForm
         else if (why.Count > 0) foreach (var w in why) c.Controls.Add(Plain(w, "bad", Theme.Bad));
         else if (IsConvert)
         {
-            c.Controls.Add(Plain($"1. {Path.GetFileName(old.ImageFile)} ({old.ImageFormat.ToUpperInvariant()}, a disk of {Words.Size(old.Size)}) is {(to.ImageFormat == "zst" ? "packed" : "converted")} into {Path.GetFileName(to.ImageFile)} ({EffigiImages.Text(to.ImageFormat)})."));
-            c.Controls.Add(Plain(to.ImageFormat == "zst" ? "2. The result is read back whole: its own checksum, and its hash against the hash of what went in." : "2. The two files are compared, byte for byte: the result must hold the same disk as the source. This takes about as long as the convert."));
+            c.Controls.Add(Plain($"1. {Path.GetFileName(old.ImageFile)} ({old.ImageFormat.ToUpperInvariant()}, a disk of {Words.Size(old.Size)}) is {(to.ImageFormat == "zst" ? "packed" : to.ImageFormat == "clonezilla" ? "written" : "converted")} into {Path.GetFileName(to.ImageFile)} ({EffigiImages.Text(to.ImageFormat)})."));
+            c.Controls.Add(Plain(to.ImageFormat == "clonezilla" ? "2. The folder is read back whole: every checksum in it, and every block against the source." : to.ImageFormat == "zst" ? "2. The result is read back whole: its own checksum, and its hash against the hash of what went in." : "2. The two files are compared, byte for byte: the result must hold the same disk as the source. This takes about as long as the convert."));
             foreach (var r in KindRows()) c.Controls.Add(Dimmed(r));
             c.Controls.Add(Dimmed("The source file is only read and is kept. Nothing inside the disk is changed: the result keeps its disk IDs and partitions."));
         }
@@ -188,11 +196,11 @@ internal sealed partial class EffigiForm
             var other = !EffigiImages.Own.Contains(t.ImageFormat);
             c.Controls.Add(Plain((IsConvert ? $"Effigi makes {t.ImageFile}{where}, and then compares it with the source. Nothing else on that volume is changed."
                 : goingOn ? other ? $"The copy goes on in the raw working copy {t.Target}, which is then packed into {t.ImageFile} and checked." : $"The copy goes on in {t.ImageFile}."
-                : other ? $"The {EffigiTools.Word(t.ImageFormat)} file {t.ImageFile} will be made{where.Replace("about", "up to")} while the raw working copy is there too: first a raw working copy, which is packed into the {EffigiTools.Word(t.ImageFormat)} file, checked and then deleted. Nothing else on that volume is changed." : $"The image file {t.ImageFile} will be made{where}. Nothing else on that volume is changed.")
+                : other ? $"The {EffigiTools.Word(t.ImageFormat)} {t.ImageFile} will be made{where.Replace("about", "up to")} while the raw working copy is there too: first a raw working copy, which is made into the {EffigiTools.Word(t.ImageFormat)}, checked and then deleted. Nothing else on that volume is changed." : $"The image file {t.ImageFile} will be made{where}. Nothing else on that volume is changed.")
                 + (EveryByte ? " Every byte of the From disk goes into it (for TestDisk), and nothing in it is changed afterwards." : "") + $" {from} itself is only read.", "info"));
             NotesBox(c);
             var row = ButtonRow(c);
-            focusMe = Put(row, Button(IsConvert ? "Convert" : goingOn ? "Go on with the image" : t.ImageFormat == "zst" ? "Make the zstd file" : "Make the image", "go", primary: true), StartCount);
+            focusMe = Put(row, Button(IsConvert ? "Convert" : goingOn ? "Go on with the image" : t.ImageFormat == "zst" ? "Make the zstd file" : t.ImageFormat == "clonezilla" ? "Make the Clonezilla image folder" : "Make the image", "go", primary: true), StartCount);
             Put(row, Button("Back", "back"), ToPick);
             return c;
         }
@@ -249,7 +257,7 @@ internal sealed partial class EffigiForm
         return c;
     }
 
-    private static string Said(string phase) => phase.Split(' ')[0] switch { "Unpacking" => "unpacked", "Packing" => "packed", "Making" => "made", "Comparing" => "compared", "Checking" => "read back and checked", _ => "" };
+    private static string Said(string phase) => phase.Split(' ')[0] switch { "Unpacking" => "unpacked", "Packing" => "packed", "Rebuilding" => "rebuilt", "Writing" => "written", "Making" => "made", "Comparing" => "compared", "Checking" => "read back and checked", _ => "" };
 
     /// <summary>Only words and bars: nothing is built again.</summary>
     private void SayLive()

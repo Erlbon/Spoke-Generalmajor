@@ -88,11 +88,13 @@ public static class PartBackup
 
     private static readonly uint[] crcTable = Enumerable.Range(0, 256).Select(n => { var c = (uint)n; for (var k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320 ^ c >> 1 : c >> 1; return c; }).ToArray();
 
-    internal static uint Crc(ReadOnlySpan<byte> b)
+    internal static uint Crc(ReadOnlySpan<byte> b) => ~CrcRaw(b);
+
+    /// <summary>Without the last step, so that it can go on with more bytes.</summary>
+    internal static uint CrcRaw(ReadOnlySpan<byte> b, uint c = uint.MaxValue)
     {
-        var c = uint.MaxValue;
         foreach (var x in b) c = crcTable[(c ^ x) & 255] ^ c >> 8;
-        return ~c;
+        return c;
     }
 
     private sealed record Gpt(bool Ok, string Why, byte[] Header, long EntriesAt, long EntriesLength, int Rel);

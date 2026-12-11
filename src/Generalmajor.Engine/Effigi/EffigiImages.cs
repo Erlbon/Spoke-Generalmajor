@@ -146,7 +146,16 @@ public static partial class EffigiImages
     {
         var format = FormatOf(path);
         try { EffigiTools.Plain(path); } catch (Exception e) when (e is EffigiException or ArgumentException or NotSupportedException) { return (false, format, 0, 0, e.Message); }
-        if (Directory.Exists(path)) return (false, "clonezilla", 0, 0, Missing("clonezilla"));
+        if (Directory.Exists(path))
+        {
+            if (Missing("clonezilla") is { Length: > 0 } zstd) return (false, "clonezilla", 0, 0, zstd);
+            try
+            {
+                var (image, not) = EffigiClonezilla.Read(path);
+                return (image is not null, "clonezilla", image?.Size ?? 0, image?.Bytes ?? 0, not);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, "clonezilla", 0, 0, $"The folder cannot be read: {e.Message.TrimEnd('.')}."); }
+        }
         if (!File.Exists(path)) return (false, format, 0, 0, "The file is not there.");
         var f = new FileInfo(path);
         (bool, string, long, long, string) No(string why) => (false, format, 0, f.Length, why);
@@ -258,7 +267,7 @@ public static partial class EffigiImages
     {
         var i = About(path);
         if (!i.Ok) return (null, i.Message);
-        path = Path.GetFullPath(path);
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         var d = new EffigiDisk
         {
             Disk = new() { Number = -2, Name = Bare(path), Size = i.DiskSize, BusType = "File", UniqueId = "IMAGE-" + path },
@@ -276,7 +285,7 @@ public static partial class EffigiImages
         {
             var count = (int)Math.Min(1 << 20, d.Size);
             if (EffigiTools.IsQemu(d.ImageFormat)) EffigiTools.Convert(EffigiTools.Image(d.Target, d.ImageFormat, count), part, "img", _ => { }, default);
-            else File.WriteAllBytes(part, EffigiTools.Start(d.Target, d.ImageFormat, count));
+            else File.WriteAllBytes(part, d.ImageFormat == "clonezilla" ? EffigiClonezilla.Read(d.Target).Image!.Head : EffigiTools.Start(d.Target, d.ImageFormat, count));
             EffigiMedium.MakeSparse(part);
             using (var s = new FileStream(part, FileMode.Open, FileAccess.ReadWrite))
             {
@@ -445,6 +454,7 @@ public static partial class EffigiImages
         else if (Missing(format) is { Length: > 0 } m) why.Add(m);
         if ((format == "vhd" || EffigiTools.IsQemu(format)) && old.Sector != 512) why.Add($"A .{format} file holds 512-byte sectors only; the From disk has {old.Sector}-byte sectors.");
         if (format == "vhd" && old.Size > 2040L << 30) why.Add("A .vhd file can be at most 2040 GB.");
+        if (format == "clonezilla" && EffigiClonezilla.Why(old) is { Length: > 0 } not) why.Add(not);
         if (VolumeOf(path, volumes) is not { } v) { why.Add("This folder is not on a volume Effigi can see. Pick one of the volumes."); return why; }
         if (!convert && v.Disks.Contains(old.Number)) why.Add("This volume is on the From disk.");
         if (convert && Path.GetFullPath(path).Equals(old.ImageFile, StringComparison.OrdinalIgnoreCase)) why.Add("This is the From image file itself.");
@@ -470,7 +480,7 @@ public static partial class EffigiImages
             {
                 var dir = Path.Combine(v.Root, Dir);
                 if (!Directory.Exists(dir)) continue;
-                foreach (var f in Directory.GetFiles(dir).Where(f => FormatOf(f).Length > 0 && !Part().IsMatch(f)).OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase))
+                foreach (var f in Directory.GetFiles(dir).Where(f => FormatOf(f).Length > 0 && !Part().IsMatch(f)).Concat(Directory.GetDirectories(dir).Where(EffigiClonezilla.IsOne)).OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase))
                     all.Add(About(f, false) is var i ? new(f, v, i.Format, i.DiskSize, i.FileSize, i.Ok ? "" : i.Message) : null!);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }

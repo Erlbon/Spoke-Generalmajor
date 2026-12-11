@@ -278,6 +278,12 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         if (d.ShowDialog(this) == DialogResult.OK) PickImage(d.FileName);
     }
 
+    private void PickImageFolder()
+    {
+        using var d = new FolderBrowserDialog { Description = "Effigi: the Clonezilla image folder to copy from", UseDescriptionForTitle = true };
+        if (d.ShowDialog(this) == DialogResult.OK) PickImage(d.SelectedPath);
+    }
+
     private void PickVolume(EffigiVolume v)
     {
         if (step != "pick") return;
@@ -444,11 +450,12 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         if (d.ImageFile.Length > 0)
         {
             o.Badge = BadgeOf(d.ImageFormat);
-            o.KindLine = d.ImageFormat == "clonezilla" ? "Image folder, " + EffigiImages.Text(d.ImageFormat)
+            o.KindLine = d.ImageFormat == "clonezilla" ? "Image folder, Clonezilla (experimental support)"
                 : "Image file, " + (d.ImageFormat == "img" ? "raw (.img)" : d.ImageFormat is "vhd" or "vpc" or "vhdx" ? BadgeOf(d.ImageFormat) + " (opens in Windows)" : EffigiImages.Text(d.ImageFormat));
             o.Title = $"{Path.GetFileName(d.ImageFile)}   {Words.Size(d.Size)}";
             o.IdLine = false;
             lines.Add("In " + Path.GetDirectoryName(d.ImageFile));
+            if (d.ImageFormat == "clonezilla" && !d.IsImageTarget) lines.Add("Partclone images of one disk. Experimental support: not yet tried on a real Clonezilla image.");
             var running = step is not ("pick" or "confirm" or "countdown");
             lines.Add(!d.IsImageTarget ? $"A disk of {Words.Size(d.Size)}, {d.Sector}-byte sectors" + (d.Parts.Count > 0 ? ", " + d.Shown.ShortId : "")
                 : !IsConvert && !EffigiImages.Own.Contains(d.ImageFormat) ? running ? "The copy goes into a raw working copy first, which is then packed into this file and checked."
@@ -502,9 +509,10 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             other.Click += (_, _) => PickOtherImage();
             Add(other);
             var folder = Button("Clonezilla folder ...", "folder");
-            folder.Enabled = false;
+            folder.Enabled = EffigiImages.Missing("clonezilla").Length == 0;
+            folder.Click += (_, _) => PickImageFolder();
             Add(folder);
-            Add(Dim(EffigiImages.Missing("clonezilla"), width - 8, Point.Empty), 4);
+            if (!folder.Enabled) Add(Dim(EffigiImages.Missing("clonezilla"), width - 8, Point.Empty), 4);
             Off(images.Where(i => i.Why.Length > 0).Select(i => $"{i.Name}: {i.Why}").ToList());
             return y;
         }
