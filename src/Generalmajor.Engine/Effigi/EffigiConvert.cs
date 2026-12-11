@@ -1,0 +1,305 @@
+using System.Security.Cryptography;
+
+namespace Generalmajor.Engine;
+
+// Image files of other kinds: unpacked before the copy, made after it, or one made out of another.
+public sealed partial class EffigiJob
+{
+    /// <summary>The raw working file that the From image was unpacked into.</summary>
+    private string unpacked = "";
+
+    private void Delete(params string[] files)
+    {
+        foreach (var f in files)
+            try { if (Directory.Exists(f)) Directory.Delete(f, true); else File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("not deleted: " + e.Message); }
+    }
+
+    private Action<double> Percent => p => Progress = new(old.Size, (long)(old.Size * p / 100), 0);
+
+    private Action<long> Bytes => n => Progress = new(old.Size, n, 0);
+
+    /// <summary>The From image of another kind, unpacked into a raw working file; the copy then reads that.</summary>
+    private void Unpack(CancellationToken stop)
+    {
+        var (file, format, word, before) = (old.ImageFile, old.ImageFormat, EffigiTools.Word(old.ImageFormat), Progress);
+        var volumes = ask.Volumes();
+        EffigiVolume? On(string path) => EffigiImages.VolumeOf(path, volumes);
+        bool OnTo(string path) => !to.IsFile && On(path) is { } v && v.Disks.Contains(to.Number);
+        if (OnTo(file)) throw Failed("The From image is on the To disk. Nothing was done.");
+        // A Clonezilla image is a folder.
+        var mark = $"{old.Size} " + string.Join(' ', (Directory.Exists(file) ? Directory.GetFiles(file) : [file]).Select(f => new FileInfo(f)).Select(f => $"{f.Length} {f.LastWriteTimeUtc.Ticks}"));
+        // Beside it, beside the result, or where the copies are kept.
+        var places = new[] { Path.GetDirectoryName(file)!, to.IsImageTarget ? Path.GetDirectoryName(to.ImageFile)! : ask.Root, ask.Root }.Distinct().Where(d => !OnTo(d)).Select(d => Path.Combine(d, Path.GetFileName(file) + ".effigi-unpacked.raw")).ToList();
+        var at = places.FirstOrDefault(p => File.Exists(p + ".ok") && File.ReadAllText(p + ".ok") == mark && File.Exists(p) && new FileInfo(p).Length == old.Size);
+        if (at is null)
+        {
+            at = places.FirstOrDefault(Room) ?? throw Failed($"Too little room. To read a {word}, Effigi first unpacks it into a raw working file of {Words.Size(old.Size)}, and there is no room for that beside it, beside the result, or where the copies are kept. Nothing was written.");
+            stopText = "Stopped while unpacking. The half working file was deleted; nothing else was changed.";
+            Doing(format == "clonezilla" ? "Rebuilding the disk from the Clonezilla image" : $"Unpacking the {word}", Path.GetFileName(file));
+            Log($"unpacking {file} ({format}) into {at}");
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(at)!);
+                Delete(at + ".ok", at);
+                if (EffigiTools.IsQemu(format))
+                {
+                    var image = EffigiTools.Image(file, format);
+                    EffigiTools.Whole(file, format, stop);
+                    EffigiTools.Convert(image, at, "img", Percent, stop);
+                    Doing($"Checking the {word}", Path.GetFileName(file));
+                    if (!EffigiTools.Same(image, EffigiTools.Image(at, "img", old.Size), Percent, stop)) throw new IOException("what was unpacked differs from the image");
+                }
+                else if (format == "clonezilla")
+                {
+                    var (image, why) = EffigiClonezilla.Read(file);
+                    if (image is null) throw new IOException(why);
+                    foreach (var p in image.Empty) Log($"  /dev/{p} has no image (swap or skipped): it is left empty");
+                    using var raw = Sparse(at);
+                    EffigiClonezilla.Rebuild(image, raw, Bytes, stop);
+                    raw.Flush(true);
+                }
+                else UnpackRaw(file, format, at, stop);
+                if (new FileInfo(at).Length is var n && n != old.Size) throw new IOException($"{n} bytes were in it, not {old.Size}");
+                File.WriteAllText(at + ".ok", mark);
+            }
+            catch (Exception e)
+            {
+                Delete(at);
+                if (e is OperationCanceledException) throw;
+                Log("ERROR " + e);
+                throw Failed($"The From image cannot be read: {e.Message.TrimEnd('.')}. Nothing was written.");
+            }
+        }
+        else Log("the raw working file of an earlier run is used again: " + at);
+        unpacked = at;
+        old = (old with { Target = at, ImageFormat = "img" }).WithTable();
+        (Progress, stopText) = (before, "Stopped. Nothing was copied.");
+
+        bool Room(string path)
+        {
+            if (On(path) is { FileSystem: "FAT" or "FAT32" } or { IsReadOnly: true }) return false;
+            try { return (On(path)?.Free ?? new DriveInfo(Path.GetPathRoot(path)!).AvailableFreeSpace) >= old.Size + (1 << 20); } catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { return false; }
+        }
+    }
+
+    private static FileStream Sparse(string file)
+    {
+        using (new FileStream(file, FileMode.CreateNew)) { }
+        EffigiMedium.MakeSparse(file);
+        return new(file, FileMode.Open, FileAccess.ReadWrite);
+    }
+
+    private void UnpackRaw(string file, string format, string at, CancellationToken stop)
+    {
+        using var raw = Sparse(at);
+        EffigiTools.Unpack(file, format, s => Pieces(s, stop, (b, n) =>
+        {
+            if (raw.Position + n > old.Size) throw new IOException($"more than {old.Size} bytes were in it");
+            // Zeros are left out: they take no room.
+            if (b.AsSpan(0, n).IndexOfAnyExcept((byte)0) >= 0) raw.Write(b, 0, n); else raw.Position += n;
+        }), stop);
+        raw.SetLength(raw.Position);
+        raw.Flush(true);
+    }
+
+    /// <summary>A stream to its end, piece by piece.</summary>
+    private bool Pieces(Stream s, CancellationToken stop, Action<byte[], int> piece)
+    {
+        var b = new byte[1 << 20];
+        long at = 0;
+        while (s.ReadAtLeast(b, b.Length, false) is > 0 and var n)
+        {
+            stop.ThrowIfCancellationRequested();
+            piece(b, n);
+            Progress = new(old.Size, at += n, 0);
+        }
+        return true;
+    }
+
+    /// <summary>The image file that was asked for, made out of a raw one, read back and compared.</summary>
+    private List<EffigiStep> Make(EffigiDisk from, CancellationToken stop)
+    {
+        var (file, word, before, copy) = (to.ImageFile, EffigiTools.Word(to.ImageFormat), Progress, from.IsImageTarget);
+        var again = copy ? $"The raw working copy is kept ({from.Target}): press Go on, and Effigi makes it out of that without copying the disk again." : "Press Next to start again.";
+        if (File.Exists(file) || Directory.Exists(file)) throw Failed("A file with this name is already there. Change the name. Nothing was written.");
+        stopText = $"Stopped. The {word} was not finished, so it was deleted. {again}";
+        List<EffigiStep> steps;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            steps = to.ImageFormat switch { "zst" => MakeZstd(from, stop), "clonezilla" => MakeClonezilla(from, stop), _ => MakeQemu(from, copy, stop) };
+        }
+        catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException)
+        {
+            Delete(file);
+            if (e is OperationCanceledException) throw;
+            Log("ERROR " + e);
+            throw Failed($"The {word} could not be made: {e.Message.TrimEnd('.')}. The half {(to.ImageFormat == "clonezilla" ? "folder" : "file")} was deleted. {again}");
+        }
+        foreach (var s in steps) Log($"{s.Step}: {s.Message}");
+        if (copy)
+        {
+            Delete(from.Target);
+            steps.Add(new("Raw working copy", !File.Exists(from.Target), File.Exists(from.Target) ? "could NOT be deleted: " + from.Target : "deleted"));
+        }
+        (Progress, stopText) = (before, StoppedText);
+        return steps;
+    }
+
+    /// <summary>The result is not what went in. It is kept, so that it can be looked at.</summary>
+    private End Wrong(string step, string why)
+    {
+        Steps = [.. Steps, new(step, false, why)];
+        return Failed($"The {EffigiTools.Word(to.ImageFormat)} is not right: {why}. Do not use it. It was kept at {to.ImageFile} so it can be looked at.");
+    }
+
+    private List<EffigiStep> MakeQemu(EffigiDisk from, bool copy, CancellationToken stop)
+    {
+        var (file, format) = (to.ImageFile, to.ImageFormat);
+        var area = copy ? Path.GetFileName(file) : $"{ask.Old.ImageFormat} to {format}";
+        var source = EffigiTools.Image(from.Target, from.ImageFormat, EffigiTools.IsQemu(from.ImageFormat) ? 0 : from.Size);
+        Doing(copy ? $"Making the {format} file" : "Converting", area);
+        EffigiTools.Whole(from.Target, from.ImageFormat, stop);
+        EffigiTools.Convert(source, file, format, Percent, stop, ask.Esxi && format == "vmdk" ? "subformat=streamOptimized" : "");
+        // Windows opens no VHDX that is sparse.
+        if (format == "vhdx") EffigiMedium.MakeSparse(file, false);
+        Doing("Comparing", area);
+        if (EffigiTools.DiskSize(file, format) is var n && n != from.Size) throw Wrong("Compared", $"it holds a disk of {n} bytes, but {from.Size} went in");
+        if (!EffigiTools.Same(source, EffigiTools.Image(file, format), Percent, stop)) throw Wrong("Compared", "it differs from " + (copy ? "the raw working copy" : "the source"));
+        return [new(copy ? $"Made the {format} file" : "Converted", true, $"into {format} ({EffigiImages.Text(format)}); the file takes {Words.Size(new FileInfo(file).Length)}"), new("Compared", true, $"the result holds the same disk as the {(copy ? "raw working copy" : "source")}, byte for byte")];
+    }
+
+    private List<EffigiStep> MakeClonezilla(EffigiDisk from, CancellationToken stop)
+    {
+        var (dir, name) = (to.ImageFile, Path.GetFileName(to.ImageFile));
+        Doing("Writing the Clonezilla image", name);
+        using (var m = Open(from, false))
+            foreach (var line in EffigiClonezilla.Write(from.WithTable(), m, dir, EffigiTools.Level(ask.Level), Bytes, stop)) Log("  " + line);
+        Doing("Checking the Clonezilla image", name);
+        var (image, why) = EffigiClonezilla.Read(dir);
+        if (image is null) throw Wrong("Checked the Clonezilla image", "it cannot be read back: " + why.TrimEnd('.'));
+        if (image.Size != from.Size) throw Wrong("Checked the Clonezilla image", $"it says a disk of {image.Size} bytes, but {from.Size} went in");
+        using (var raw = new FileStream(from.Target, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            try { EffigiClonezilla.Compare(image, raw, Bytes, stop); } catch (IOException e) { throw Wrong("Checked the Clonezilla image", e.Message); }
+        return [new("Written as a Clonezilla image", true, $"{Words.Size(image.Bytes)} in {image.Parts.Count} partition image(s), level {ask.Level}"), new("Checked the Clonezilla image", true, "read back with Effigi's own reader (every checksum) and every block equal to the disk it was made of. What lies outside the partitions is not in such an image")];
+    }
+
+    private List<EffigiStep> MakeZstd(EffigiDisk from, CancellationToken stop)
+    {
+        var (file, name) = (to.ImageFile, Path.GetFileName(to.ImageFile));
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Doing("Packing into zstd", name);
+        using (var m = Open(from, false))
+            EffigiTools.Pack(s => ReadAll(m, stop, (b, n) =>
+            {
+                hash.AppendData(b, 0, n);
+                s.Write(b, 0, n);
+            }), from.Size, file, EffigiTools.Level(ask.Level), stop);
+        var went = System.Convert.ToHexString(hash.GetHashAndReset());
+        if (sha.Length > 0 && sha != went) throw Wrong("Checked the zstd file", $"SHA-256 {went} went in, but the copy's own hash is {sha}");
+        Doing("Checking the zstd file", name);
+        long size = 0;
+        EffigiTools.Unpack(file, "zst", s => Pieces(s, stop, (b, n) =>
+        {
+            hash.AppendData(b, 0, n);
+            size += n;
+        }), stop);
+        var back = System.Convert.ToHexString(hash.GetHashAndReset());
+        if (size != from.Size || back != went) throw Wrong("Checked the zstd file", $"it unpacks to {size} bytes with SHA-256 {back}, but {from.Size} bytes with {went} went in");
+        var bytes = new FileInfo(file).Length;
+        if (!hashing)
+            try { File.WriteAllText(ReportFile = file + ".effigi-report.txt", ZstdReport(bytes, back)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("report not written: " + e.Message); }
+        return [new("Packed into zstd", true, $"{Words.Size(bytes)}, level {ask.Level}"), new("Checked the zstd file", true, $"read back whole: it unpacks to {size} bytes with SHA-256 {back}, the same as what went in")];
+    }
+
+    private string ZstdReport(long bytes, string hash)
+    {
+        var from = ask.Old.ImageFile.Length > 0 ? ask.Old.ImageFile : $"disk {old.Number} {old.Model} {old.Serial}, by way of a raw working copy";
+        return Ascii($"""
+            EFFIGI ZSTD REPORT
+            ==================
+            Made by Effigi in Spoke-Generalmajor. This is a plain text file; the numbers are exact.
+
+              Started:        {Started:yyyy-MM-dd HH:mm:ss}
+              Ended:          {DateTime.Now:yyyy-MM-dd HH:mm:ss}
+              File:           {to.ImageFile}
+              Size on disk:   {bytes} bytes ({Words.Size(bytes)})
+              Format:         zstd (a compressed raw disk image; unpack it with zstd -d to get the raw .img)
+              Made from:      {from}
+              Level:          {ask.Level}
+              Disk inside:    {old.Size} bytes
+              SHA-256 of the disk inside:  {hash}
+              Checked:        read back whole: the zstd file unpacks to the same bytes as went in; zstd's own checksum passed.
+
+            """);
+    }
+
+    // ---- one image file into another
+
+    private void Convert(CancellationToken stop)
+    {
+        Doing("Checking the image file");
+        var (image, why) = EffigiImages.Source(ask.Old.ImageFile);
+        old = image ?? throw Failed($"The From image cannot be read: {why} Nothing was written.");
+        to = EffigiImages.Stub(old, ask.NewImage);
+        if (ask.Root.Length == 0) throw Failed("The IanitorPE stick was not found. The convert keeps its log on the stick, so it cannot start without it. Plug the stick in and press Look again.");
+        Folder = Path.Combine(ask.Root, $"{DateTime.Now:yyyyMMdd-HHmmss}-convert-{EffigiFolder.Safe(Path.GetFileNameWithoutExtension(old.ImageFile))}");
+        Directory.CreateDirectory(Folder);
+        log = Path.Combine(Folder, "effigi.log");
+        var kind = old.ImageFormat;
+        Log($"START convert {old.ImageFile} -> {to.ImageFile}");
+        var need = EffigiImages.Need(old, null, to.ImageFormat, "", true).Bytes;
+        if (EffigiImages.TargetWhy(old, to.ImageFile, ask.Volumes(), need) is { Count: > 0 } no) throw Failed(string.Join(' ', no) + " Nothing was written.");
+        // qemu-img makes one of its kinds out of another by itself.
+        if (!EffigiImages.Own.Contains(kind) && !(EffigiTools.IsQemu(kind) && EffigiTools.IsQemu(to.ImageFormat))) Unpack(stop);
+        var kept = new EffigiStep("Source file", true, "kept, not changed");
+        var done = $"Converted into {to.ImageFormat} and compared: the result holds the same disk as the source. The source file is kept.";
+        if (!EffigiImages.Own.Contains(to.ImageFormat))
+        {
+            Steps = [.. Make(old, stop), kept];
+            throw new End("done", done);
+        }
+        if (EffigiImages.Create(to) is { Length: > 0 } not) throw Failed(not);
+        try
+        {
+            var (a, b) = (new byte[1 << 20], new byte[1 << 20]);
+            using (var from = Open(old, false))
+            using (var target = Open(to, true))
+            {
+                foreach (var compare in new[] { false, true })
+                {
+                    Doing(compare ? "Comparing" : "Converting", $"{kind} to {to.ImageFormat}");
+                    stopText = compare ? "Stopped while comparing. The result was not proved, so the half-checked file was deleted. Press Next to convert it again."
+                        : "Stopped. The half file was deleted; nothing else was changed. A convert cannot go on from where it stopped: press Next to start it again.";
+                    for (long at = 0; at < old.Size; at += a.Length)
+                    {
+                        stop.ThrowIfCancellationRequested();
+                        var n = (int)Math.Min(a.Length, old.Size - at);
+                        from.Read(at, a, n);
+                        if (compare)
+                        {
+                            target.Read(at, b, n);
+                            if (!a.AsSpan(0, n).SequenceEqual(b.AsSpan(0, n)))
+                            {
+                                Steps = [new("Compared", false, $"the result differs from the source near byte {at}")];
+                                throw Failed($"The result differs from the source (near byte {at}). Do not use it. It was kept at {to.ImageFile} so it can be looked at.");
+                            }
+                        }
+                        else if (a.AsSpan(0, n).IndexOfAnyExcept((byte)0) >= 0) target.Write(at, a, n);
+                        Progress = new(old.Size, at + n, 0);
+                    }
+                    if (!compare) target.Flush();
+                }
+            }
+            EffigiImages.Finish(to);
+        }
+        catch (Exception e) when (e is OperationCanceledException or IOException)
+        {
+            Delete(to.ImageFile);
+            if (e is IOException) { Log("ERROR " + e.Message); throw Failed($"The image could not be converted: {e.Message.TrimEnd('.')}. The half file was deleted."); }
+            throw;
+        }
+        Steps = [new("Converted", true, $"into {to.ImageFormat} ({EffigiImages.Text(to.ImageFormat)}); the file takes {Words.Size(new FileInfo(to.ImageFile).Length)}"), new("Compared", true, "the result holds the same disk as the source, byte for byte"), kept];
+        throw new End("done", done);
+    }
+}

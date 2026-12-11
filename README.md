@@ -22,6 +22,15 @@ The main window opens the others with the disk you chose.
 
 As in Ianitor, where each tool comes from: outside the rescue stick (IanitorPE), Viper wipes and Effigi copies only onto virtual disks (or, for Effigi, into image files), Litmus tests only virtual disks, TestDisk-I writes only to image files, and Salvage scans only image files.
 
+## Image files in Effigi
+
+| | Kinds |
+|---|---|
+| Read | .vhd, .img (and .raw, .dd, .bin, .iso), .vhdx, .qcow2, .vmdk, .vdi, .hdd, .dmg, .qed, .qcow, bochs, cloop, .img.gz, .img.xz, .img.zst, Clonezilla folders |
+| Made | .vhd, .img, .vhdx, .qcow2, .vmdk, .vdi, .hdd, .img.zst, Clonezilla folders |
+
+Every image is read back and compared before it is called done. A kind that is not .vhd or .img goes by way of a raw working file, so it needs room for that too. Clonezilla is experimental: the folders follow its published format, but no real Clonezilla has made or restored one for Effigi yet.
+
 ## Other programs it uses
 
 They are in the folder `tools` beside `Generalmajor.exe`, put there by `dotnet publish`, with their licences in `tools\licenses`. Keep the folder with the program: without one of them, the buttons that need it are grey and say so.
@@ -45,7 +54,7 @@ dotnet publish src\Generalmajor.App\Generalmajor.App.csproj -c Release -o publis
 
 The first publish downloads the programs for `tools` (about 40 MB); `-p:NoBundle=true` leaves them out.
 
-The tests use pretend disks and ordinary files; they never open a disk. `Generalmajor.exe --fake tests\Generalmajor.Tests\data\disks.json` opens the window on pretend disks, and `--render <file.png>` with it draws the window without showing it.
+The tests use pretend disks and ordinary files; they never open a disk. Those named `With_the_programs_...` run the real qemu-img, zstd and xz, from `publish\tools` or the folder in the environment variable `GENERALMAJOR_TOOLS`; without them they pass without testing anything. `Generalmajor.exe --fake tests\Generalmajor.Tests\data\disks.json` opens the window on pretend disks, and `--render <file.png>` with it draws the window without showing it.
 
 `tests\Generalmajor.VirtualDiskTest` is run by hand, as administrator, with an empty folder as its argument: it makes virtual disks there, tries every change on them, and refuses any other disk. It shows nothing; what it found is in `log.txt` in that folder.
 
