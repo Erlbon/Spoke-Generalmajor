@@ -121,10 +121,11 @@ public sealed partial class EffigiMedium : IEffigiMedium
     }
 
     /// <summary>Parts of the file that are never written take no room. Where the file system has no sparse files it changes nothing.</summary>
-    internal static unsafe void MakeSparse(string file)
+    internal static unsafe void MakeSparse(string file, bool sparse = true)
     {
         using var h = File.OpenHandle(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
-        DeviceIoControl(h, 0x000900C4, null, 0, null, 0, out _, 0);
+        var set = sparse ? (byte)1 : (byte)0;
+        if (!DeviceIoControl(h, 0x000900C4, &set, 1, null, 0, out _, 0) && !sparse && File.GetAttributes(file).HasFlag(FileAttributes.SparseFile)) throw new IOException(Marshal.GetLastPInvokeErrorMessage());
     }
 }
 

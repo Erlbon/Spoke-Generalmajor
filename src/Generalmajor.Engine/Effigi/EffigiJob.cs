@@ -22,6 +22,13 @@ public sealed record EffigiRequest
     public bool Verify { get; init; }
 
     public string Notes { get; init; } = "";
+
+    /// <summary>How small a .zst file or a Clonezilla image is packed: fast, normal or best.</summary>
+    public string Level { get; init; } = "normal";
+
+    /// <summary>A .vmdk as ESXi takes it.</summary>
+    public bool Esxi { get; init; }
+
     public Func<IReadOnlyList<EffigiVolume>> Volumes { get; init; } = () => [];
 }
 
@@ -125,6 +132,7 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
             Log("From disk: " + restored);
             if (!restored.StartsWith("set back", StringComparison.Ordinal)) message += " Warning: " + restored;
         }
+        if (state is "done" or "failed" && unpacked.Length > 0) Delete(unpacked, unpacked + ".ok");
         if (noted.Contains(to.Number)) InUse.SayChanged("effigi", to.Number);
         if (state is "done" or "failed" && hashing && Folder.Length > 0)
             try { ReportFile = WriteReport(state, message); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("report not written: " + e.Message); }
@@ -192,7 +200,7 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
         if (!image_ && !to.IsFile && to.Disk.Letters.Contains(Path.GetFullPath(ask.Root)[..1].ToUpperInvariant())) throw Failed("The copy's own progress file and log would be on the To disk. Nothing was done.");
         Directory.CreateDirectory(ask.Root);
         var folder = ask.Fresh ? "" : EffigiFolder.Find(ask.Root, old, to, ask.EveryByte);
-        if (image_ && !File.Exists(to.ImageFile)) folder = "";
+        if (image_ && !File.Exists(to.Target)) folder = "";
         var resumed = folder.Length > 0;
         if (!image_ && !to.IsPicked(ask.New!.Identity, old, resumed)) throw Failed($"Disk {to.Number} is not the To disk that was picked. Nothing was done.");
         if (!resumed) folder = EffigiFolder.Make(ask.Root, old, to, ask.EveryByte);
@@ -205,6 +213,7 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
         if (!image_ && InUse.Writing(to.Disk) is { Length: > 0 } busy) throw Failed(busy + " Nothing was done.");
         Note(old, "copying from this disk", false);
         if (!image_) Note(to, "copying onto this disk", true);
+        if (!EffigiImages.Own.Contains(old.ImageFormat) && old.ImageFile.Length > 0) Unpack(stop);
 
         Doing("Checking the From disk for hidden space");
         Log("hidden space: " + Hidden);
@@ -236,10 +245,10 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
             Doing("Making the image file");
             var volumes = ask.Volumes();
             var volume = EffigiImages.VolumeOf(to.ImageFile, volumes);
-            var goingOn = File.Exists(to.ImageFile);
+            var goingOn = File.Exists(to.Target);
             var need = EffigiImages.Need(old, Plan, to.ImageFormat, volume?.FileSystem ?? "", ask.EveryByte).Bytes;
             Log($"image {to.ImageFile}: needs {need} bytes{(volume is null ? "" : $", {volume.Free} free on {volume.Name}")}{(goingOn ? ", going on in the file there" : "")}");
-            if (goingOn && !resumed) throw Failed($"A different file is already there: {to.ImageFile}. Nothing was written.");
+            if (goingOn && !resumed) throw Failed($"A different file is already there: {to.Target}. Nothing was written.");
             if (EffigiImages.TargetWhy(old, to.ImageFile, volumes, need, goingOn) is { Count: > 0 } why) throw Failed(string.Join(' ', why) + " Nothing was written.");
             if (EffigiImages.Create(to) is { Length: > 0 } not) throw Failed(not);
             Check(to);
@@ -286,6 +295,7 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
         Doing("Getting ready to copy");
         Steps = [.. evidence, .. After()];
         if (!image_ && Disks().FirstOrDefault(d => d.Number == to.Number) is { } now) EffigiFolder.SayNew(folder, now);
+        if (image_ && !EffigiImages.Own.Contains(to.ImageFormat)) Steps = [.. Steps, .. Make(to with { ImageFormat = "img" }, stop)];
         var bad = Steps.Where(s => !s.Ok).Select(s => s.Step).ToList();
         if (bad.Count > 0) throw Failed($"The data was copied ({Words.Size(done.Rescued)} copied, {Words.Size(done.Bad)} could not be read), but these steps failed: {string.Join(", ", bad)}. Press Open the log to see why.");
         throw new End("done", $"{Words.Size(done.Rescued)} copied." + (done.Bad > 0 ? $" {Words.Size(done.Bad)} could not be read: press Files hit by unreadable parts to see which files are damaged." : ""));
@@ -369,20 +379,29 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
 
     private string fill = "nothing unreadable: nothing to fill", sha = "", md5 = "", notHashed = "", verified = "not asked for";
 
-    private (string Sha, string Md5) Hashes(IEffigiMedium m, CancellationToken stop)
+    /// <summary>The whole of it, piece by piece.</summary>
+    private void ReadAll(IEffigiMedium m, CancellationToken stop, Action<byte[], int> piece)
     {
-        using var s = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using var d = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         var b = new byte[4 << 20];
         for (long at = 0; at < old.Size; at += b.Length)
         {
             stop.ThrowIfCancellationRequested();
             var n = (int)Math.Min(b.Length, old.Size - at);
             m.Read(at, b, n);
-            s.AppendData(b, 0, n);
-            d.AppendData(b, 0, n);
+            piece(b, n);
             Progress = new(old.Size, at + n, 0);
         }
+    }
+
+    private (string Sha, string Md5) Hashes(IEffigiMedium m, CancellationToken stop)
+    {
+        using var s = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var d = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        ReadAll(m, stop, (b, n) =>
+        {
+            s.AppendData(b, 0, n);
+            d.AppendData(b, 0, n);
+        });
         return (System.Convert.ToHexString(s.GetHashAndReset()), System.Convert.ToHexString(d.GetHashAndReset()));
     }
 
@@ -425,65 +444,6 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
         }
         Progress = before;
         stopText = StoppedText;
-    }
-
-    // ---- one image file into another
-
-    private void Convert(CancellationToken stop)
-    {
-        Doing("Checking the image file");
-        var (image, why) = EffigiImages.Source(ask.Old.ImageFile);
-        old = image ?? throw Failed($"The From image cannot be read: {why} Nothing was written.");
-        to = EffigiImages.Stub(old, ask.NewImage);
-        if (ask.Root.Length == 0) throw Failed("The IanitorPE stick was not found. The convert keeps its log on the stick, so it cannot start without it. Plug the stick in and press Look again.");
-        Folder = Path.Combine(ask.Root, $"{DateTime.Now:yyyyMMdd-HHmmss}-convert-{EffigiFolder.Safe(Path.GetFileNameWithoutExtension(old.ImageFile))}");
-        Directory.CreateDirectory(Folder);
-        log = Path.Combine(Folder, "effigi.log");
-        Log($"START convert {old.ImageFile} -> {to.ImageFile}");
-        var need = EffigiImages.Need(old, null, to.ImageFormat, "", true).Bytes;
-        if (EffigiImages.TargetWhy(old, to.ImageFile, ask.Volumes(), need) is { Count: > 0 } no) throw Failed(string.Join(' ', no) + " Nothing was written.");
-        if (EffigiImages.Create(to) is { Length: > 0 } not) throw Failed(not);
-        try
-        {
-            var (a, b) = (new byte[1 << 20], new byte[1 << 20]);
-            using (var from = Open(old, false))
-            using (var target = Open(to, true))
-            {
-                foreach (var compare in new[] { false, true })
-                {
-                    Doing(compare ? "Comparing" : "Converting", $"{old.ImageFormat} to {to.ImageFormat}");
-                    stopText = compare ? "Stopped while comparing. The result was not proved, so the half-checked file was deleted. Press Next to convert it again."
-                        : "Stopped. The half file was deleted; nothing else was changed. A convert cannot go on from where it stopped: press Next to start it again.";
-                    for (long at = 0; at < old.Size; at += a.Length)
-                    {
-                        stop.ThrowIfCancellationRequested();
-                        var n = (int)Math.Min(a.Length, old.Size - at);
-                        from.Read(at, a, n);
-                        if (compare)
-                        {
-                            target.Read(at, b, n);
-                            if (!a.AsSpan(0, n).SequenceEqual(b.AsSpan(0, n)))
-                            {
-                                Steps = [new("Compared", false, $"the result differs from the source near byte {at}")];
-                                throw Failed($"The result differs from the source (near byte {at}). Do not use it. It was kept at {to.ImageFile} so it can be looked at.");
-                            }
-                        }
-                        else if (a.AsSpan(0, n).IndexOfAnyExcept((byte)0) >= 0) target.Write(at, a, n);
-                        Progress = new(old.Size, at + n, 0);
-                    }
-                    if (!compare) target.Flush();
-                }
-            }
-            EffigiImages.Finish(to);
-        }
-        catch (Exception e) when (e is OperationCanceledException or IOException)
-        {
-            try { File.Delete(to.ImageFile); } catch (IOException) { }
-            if (e is IOException) { Log("ERROR " + e.Message); throw Failed($"The image could not be converted: {e.Message.TrimEnd('.')}. The half file was deleted."); }
-            throw;
-        }
-        Steps = [new("Converted", true, $"into {to.ImageFormat} ({EffigiImages.Text(to.ImageFormat)}); the file takes {Words.Size(new FileInfo(to.ImageFile).Length)}"), new("Compared", true, "the result holds the same disk as the source, byte for byte"), new("Source file", true, "kept, not changed")];
-        throw new End("done", $"Converted into {to.ImageFormat} and compared: the result holds the same disk as the source. The source file is kept.");
     }
 
     internal static string Ascii(string s)

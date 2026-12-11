@@ -7,7 +7,7 @@ using Generalmajor.Engine;
 namespace Generalmajor.Tests;
 
 /// <summary>Every disk here is an ordinary file in a temporary folder. No real or virtual disk is ever opened.</summary>
-public sealed class EffigiTests : IDisposable
+public sealed partial class EffigiTests : IDisposable
 {
     private const int MiB = 1 << 20, Ss = 512, Cluster = 4096;
     private const long EfiAt = MiB, EfiSize = 2 * MiB, WinAt = 4 * MiB, WinSize = 24 * MiB, RecAt = 28 * MiB, RecSize = 2 * MiB, OldSize = 32 * MiB, NewSize = 48 * MiB;
@@ -21,6 +21,7 @@ public sealed class EffigiTests : IDisposable
     {
         Environment.SetEnvironmentVariable("GENERALMAJOR_LOGS", Path.Combine(Path.GetTempPath(), "generalmajor-test-logs"));
         Environment.SetEnvironmentVariable("IANITOR_INUSE_DIR", Path.Combine(Path.GetTempPath(), "generalmajor-test-inuse"));
+        EffigiTools.Folder = none;
     }
 
     public void Dispose() { try { Directory.Delete(dir, true); } catch (IOException) { } }
@@ -762,7 +763,7 @@ public sealed class EffigiTests : IDisposable
         string Why(string name, IReadOnlyList<EffigiVolume> v, long need = 0) => string.Join(' ', EffigiImages.TargetWhy(old, name.Length > 0 ? Path.Combine(dir, name) : "", v, need));
         Assert.Equal("", Why("x.img", Volume(dir)));
         Assert.Equal("Type where the image file goes.", Why("", Volume(dir)));
-        Assert.Equal("The file name must end in .vhdx, .vhd, .img, .E01, .Ex01, .zst or .clonezilla.", Why("x.dd", Volume(dir)));
+        Assert.Equal("The file name must end in .vhdx, .vhd, .img, .qcow2, .vmdk, .vdi, .hdd, .E01, .Ex01, .zst or .clonezilla.", Why("x.dd", Volume(dir)));
         Assert.Equal("Effigi cannot use this kind of image yet: that needs qemu-img.exe.", Why("x.vhdx", Volume(dir)));
         Assert.Equal("This folder is not on a volume Effigi can see. Pick one of the volumes.", Why("x.img", []));
         Assert.Equal("This volume is on the From disk.", Why("x.img", Volume(dir, disks: 1)));

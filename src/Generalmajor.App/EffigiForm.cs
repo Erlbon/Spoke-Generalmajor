@@ -33,7 +33,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
 
     private bool fromImage, toImage, toPathAuto = true, everyByte, verify, fresh, codeFromSerial;
     private EffigiVolume? toVol;
-    private string toPath = "", toFormat = "vhd", code = "", typed = "", notes = "", note = "";
+    private string toPath = "", toFormat = "vhd", toSpecial = "", level = "normal", looking = "", code = "", typed = "", notes = "", note = "";
     private bool noteBad;
     private EffigiFolder.Info? resume;
     private int count = 10;
@@ -95,6 +95,8 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
     private bool EveryByteOffered => old is not null && !IsConvert;
 
     private bool EveryByte => everyByte && EveryByteOffered;
+
+    private static string BadgeOf(string format) => format switch { "clonezilla" => "CZ", "vpc" => "VHD", _ => format.ToUpperInvariant() };
 
     private static string NameOf(EffigiDisk d) => d.ImageFile.Length > 0 ? "the image file " + Path.GetFileName(d.ImageFile) : $"disk {d.Number} ({d.Model})";
 
@@ -174,7 +176,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
     private void UpdateResume()
     {
         (resume, fresh) = (null, false);
-        if (old is null || to is null || IsConvert || to.IsImageTarget && !File.Exists(to.ImageFile)) return;
+        if (old is null || to is null || IsConvert || to.IsImageTarget && !File.Exists(to.Target)) return;
         if (EffigiFolder.Find(Root, old, to, EveryByte) is { Length: > 0 } f) resume = EffigiFolder.About(f);
     }
 
@@ -192,8 +194,10 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
     {
         var dir = Path.Combine(toVol!.Root, EffigiImages.Dir);
         if (IsConvert || !Directory.Exists(dir)) return "";
-        return Directory.GetFiles(dir, "*." + toFormat).OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase).FirstOrDefault(f =>
-            new FileInfo(f).Length == old!.Size + (toFormat == "vhd" ? 512 : 0) && EffigiFolder.Find(Root, old, EffigiImages.Stub(old, f), EveryByte) is { Length: > 0 } c && EffigiFolder.About(c) is { Done: false }) ?? "";
+        // Of another kind: its raw working copy. That may be whole, and the file not yet made out of it.
+        var working = EffigiImages.Own.Contains(toFormat) ? "" : EffigiImages.Working;
+        return Directory.GetFiles(dir, $"*.{toFormat}{working}").OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase).Where(f => new FileInfo(f).Length == old!.Size + (toFormat == "vhd" ? 512 : 0)).Select(f => f[..^working.Length])
+            .FirstOrDefault(f => EffigiFolder.Find(Root, old!, EffigiImages.Stub(old!, f), EveryByte) is { Length: > 0 } c && EffigiFolder.About(c) is { } a && (!a.Done || working.Length > 0)) ?? "";
     }
 
     private EffigiDisk? StubAt(string path)
@@ -251,19 +255,26 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         ShowAll();
     }
 
-    private void PickImage(string path)
+    private async void PickImage(string path)
     {
         if (step != "pick") return;
+        // One that does not say how big its disk is must be read through.
+        (old, to, resume, looking, note, noteBad) = (null, toImage ? null : to, null, path, $"Looking at {Path.GetFileName(path)} ...", false);
+        ShowAll();
+        var (found, why) = await Task.Run(() => EffigiImages.Source(path));
+        if (IsDisposed || step != "pick" || looking != path || !fromImage) return;
         var keep = to is { IsImageTarget: false } t ? t.Number : -1;
-        (old, var why) = EffigiImages.Source(path);
+        (old, looking) = (found, "");
         (note, noteBad) = (old is null ? $"{Path.GetFileName(path)}: {why}" : "", old is null);
         SetChoices(keep);
         ShowAll();
     }
 
+    private const string Endings = "*.vhdx;*.vhd;*.img;*.qcow2;*.vmdk;*.vdi;*.hdd;*.hds;*.dmg;*.gz;*.xz;*.zst;*.qed;*.qcow;*.bochs;*.cloop;*.raw;*.dd;*.bin;*.iso";
+
     private void PickOtherImage()
     {
-        using var d = new OpenFileDialog { Title = "Effigi: the image file to copy from", Filter = "Disk images (*.img;*.vhd;*.raw;*.dd;*.bin;*.iso)|*.img;*.vhd;*.raw;*.dd;*.bin;*.iso|All files (*.*)|*.*" };
+        using var d = new OpenFileDialog { Title = "Effigi: the image file to copy from", Filter = $"Disk images|{Endings}|All files (*.*)|*.*" };
         if (d.ShowDialog(this) == DialogResult.OK) PickImage(d.FileName);
     }
 
@@ -278,9 +289,11 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
 
     private void SetFormat(string format)
     {
-        if (step != "pick" || toFormat == format) return;
-        toFormat = format;
-        if (toPath.Length > 0) toPath = Path.ChangeExtension(toPath, format);
+        // Two of them are another kind made in one special way.
+        var (kind, special) = format switch { "azure" => ("vhd", format), "esxi" => ("vmdk", format), _ => (format, "") };
+        if (step != "pick" || (toFormat, toSpecial) == (kind, special)) return;
+        (toFormat, toSpecial) = (kind, special);
+        if (toPath.Length > 0) toPath = EffigiImages.As(toPath, kind);
         UpdateToImage();
         UpdateResume();
         ShowAll();
@@ -290,7 +303,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
     private void SetPath(string path)
     {
         (toPath, toPathAuto) = (path.Trim(), false);
-        if (EffigiImages.FormatOf(toPath) is var f && EffigiImages.Own.Contains(f)) toFormat = f;
+        if (EffigiImages.FormatOf(toPath) is var f && f != toFormat && EffigiImages.Made.Contains(f) && EffigiImages.Needs(f).Length == 0) (toFormat, toSpecial) = (f, "");
         to = StubAt(toPath);
         UpdateResume();
         ShowBand();
@@ -430,13 +443,16 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         var (lines, warn, danger) = (new List<string>(), new List<string>(), new List<string>());
         if (d.ImageFile.Length > 0)
         {
-            o.Badge = d.ImageFormat.ToUpperInvariant();
-            o.KindLine = "Image file, " + (d.ImageFormat == "img" ? "raw (.img)" : d.ImageFormat.ToUpperInvariant() + " (opens in Windows)");
+            o.Badge = BadgeOf(d.ImageFormat);
+            o.KindLine = d.ImageFormat == "clonezilla" ? "Image folder, " + EffigiImages.Text(d.ImageFormat)
+                : "Image file, " + (d.ImageFormat == "img" ? "raw (.img)" : d.ImageFormat is "vhd" or "vpc" or "vhdx" ? BadgeOf(d.ImageFormat) + " (opens in Windows)" : EffigiImages.Text(d.ImageFormat));
             o.Title = $"{Path.GetFileName(d.ImageFile)}   {Words.Size(d.Size)}";
             o.IdLine = false;
             lines.Add("In " + Path.GetDirectoryName(d.ImageFile));
             var running = step is not ("pick" or "confirm" or "countdown");
             lines.Add(!d.IsImageTarget ? $"A disk of {Words.Size(d.Size)}, {d.Sector}-byte sectors" + (d.Parts.Count > 0 ? ", " + d.Shown.ShortId : "")
+                : !IsConvert && !EffigiImages.Own.Contains(d.ImageFormat) ? running ? "The copy goes into a raw working copy first, which is then packed into this file and checked."
+                    : File.Exists(d.Target) ? "The raw working copy a stopped copy left is there: the copy goes on in it, then it is packed into this file." : "A new file, made from a raw working copy when the copy is done."
                 : IsConvert ? running ? "The convert is written into this file." : "A new file, made when the convert starts."
                 : running ? "The copy is written into this file." : File.Exists(d.ImageFile) ? "The file a stopped copy left: the copy goes on in it." : "A new file, made when the copy starts.");
         }
@@ -478,9 +494,9 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         if (isOld)
         {
             foreach (var i in images.Where(i => i.Why.Length == 0))
-                Add(SmallCard(i.Format.ToUpperInvariant(), i.Name, $"{i.Volume.Name}, a disk of {Words.Size(i.DiskSize)}, the file takes {Words.Size(i.FileSize)}", true, i.Path.Equals(old?.ImageFile, StringComparison.OrdinalIgnoreCase), width, () => PickImage(i.Path)));
+                Add(SmallCard(BadgeOf(i.Format), i.Name, $"{i.Volume.Name}, {(i.DiskSize > 0 ? "a disk of " + Words.Size(i.DiskSize) : "which does not say how big its disk is")}, the file takes {Words.Size(i.FileSize)}", true, i.Path.Equals(old?.ImageFile, StringComparison.OrdinalIgnoreCase), width, () => PickImage(i.Path)));
             if (old is { ImageFile.Length: > 0 } o && !images.Any(i => i.Path.Equals(o.ImageFile, StringComparison.OrdinalIgnoreCase)))
-                Add(SmallCard(o.ImageFormat.ToUpperInvariant(), Path.GetFileNameWithoutExtension(o.ImageFile), $"In {Path.GetDirectoryName(o.ImageFile)}, a disk of {Words.Size(o.Size)}", true, true, width, () => PickImage(o.ImageFile)));
+                Add(SmallCard(BadgeOf(o.ImageFormat), Path.GetFileNameWithoutExtension(o.ImageFile), $"In {Path.GetDirectoryName(o.ImageFile)}, a disk of {Words.Size(o.Size)}", true, true, width, () => PickImage(o.ImageFile)));
             if (images.Count == 0 && old is null) Add(Dim($"No image found in \\{EffigiImages.Dir}\\ on any volume. Press Other file to pick one somewhere else.", width, Point.Empty));
             var other = Button("Other file ...", "folder");
             other.Click += (_, _) => PickOtherImage();
@@ -523,7 +539,8 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             BeginInvoke(ShowAll);
         };
         y = Put(box).Bottom + 6;
-        var (x, shown) = (4, EffigiImages.ForImage.AsEnumerable());
+        var (x, shown) = (4, EffigiImages.Made.AsEnumerable());
+        static string Needs(string f) => EffigiImages.Needs(f switch { "azure" => "vhd", "esxi" => "vmdk", _ => f });
         if (IsConvert) shown = shown.SelectMany(f => f switch { "vhd" => new[] { f, "azure" }, "vmdk" => [f, "esxi"], _ => [f] });
         var formats = shown.ToList();
         foreach (var f in formats)
@@ -532,14 +549,38 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             if (x + b.Width > width && x > 4) (x, y) = (4, y + 34);
             b.Location = new(x, y);
             x += b.Width + 6;
-            b.Show(toFormat == f, EffigiImages.Own.Contains(f), Teal);
+            b.Show(toSpecial.Length > 0 ? toSpecial == f : toFormat == f, Needs(f).Length == 0, Teal);
             b.Click += (_, _) => SetFormat(f);
             list.Controls.Add(b);
         }
         y += 34;
-        y = Put(Dim("Effigi makes .vhd and .img files. It cannot make the grey ones yet: they need other programs (qemu-img, ewfacquire, zstd).", width - 8, new(4, y))).Bottom + 6;
-        var need = $"Needs about {Words.Size(Need(v))} on {v.Name} ({Words.Size(v.Free)} free)";
-        y = Put(Dim(old is null ? "Pick the From disk first: the room the image needs is then shown here." : IsConvert ? need + "." : need + ". The copy checks it again once it has read what is used.", width - 8, new(4, y))).Bottom;
+        if (formats.Select(Needs).Where(n => n.Length > 0).Distinct().ToList() is { Count: > 0 } needs)
+            y = Put(Dim($"Effigi cannot make the grey ones yet: {(needs.Count == 1 ? "that needs a program that is" : "those need programs that are")} not here ({string.Join(", ", needs)}).", width - 8, new(4, y))).Bottom + 6;
+        if (toFormat is "zst" or "clonezilla")
+        {
+            x = Math.Max(118, Put(Dim("Compression:", width, new(4, y + 5))).Right + 6);
+            foreach (var (l, text) in new[] { ("fast", "Fast"), ("normal", "Normal"), ("best", "Smallest (slow)") })
+            {
+                var b = new Choice(text, 28);
+                if (x + b.Width > width && x > 118) (x, y) = (118, y + 34);
+                b.Location = new(x, y);
+                x += b.Width + 6;
+                b.Show(level == l, true, Teal);
+                b.Click += (_, _) =>
+                {
+                    level = l;
+                    ShowAll();
+                };
+                list.Controls.Add(b);
+            }
+            y += 34;
+        }
+        var made = toFormat == "clonezilla" ? "Clonezilla image" : $".{toFormat} file";
+        var raw = old is null ? 0 : EffigiImages.Need(old, null, "img", v.FileSystem, EveryByte).Bytes;
+        var need = $"Needs {(EffigiImages.Own.Contains(toFormat) ? "about" : "up to")} {Words.Size(Need(v))} on {v.Name} ({Words.Size(v.Free)} free)";
+        y = Put(Dim(old is null ? "Pick the From disk first: the room the image needs is then shown here."
+            : !EffigiImages.Own.Contains(toFormat) ? need + (IsConvert ? $": the {made} itself. It usually takes less." : $": the raw working copy ({Words.Size(raw)}) and the {made} made from it. The working copy is deleted once the {made} is checked.")
+            : IsConvert ? need + "." : need + ". The copy checks it again once it has read what is used.", width - 8, new(4, y))).Bottom;
         return y + 8;
     }
 
@@ -557,7 +598,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         var request = new EffigiRequest
         {
             Old = old, New = to.IsImageTarget ? null : to, NewImage = to.IsImageTarget ? to.ImageFile : "", Root = Root, EveryByte = EveryByte, Fresh = fresh, Verify = EveryByte && verify,
-            Notes = EveryByte ? notes : "", Volumes = Volumes,
+            Notes = EveryByte ? notes : "", Volumes = Volumes, Level = level, Esxi = toSpecial == "esxi",
         };
         (stop, job) = (new(), new(storage, request));
         (status, note, domain, copied, unread) = (new(), "", [], [], []);
