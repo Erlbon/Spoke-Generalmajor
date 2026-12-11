@@ -2,11 +2,12 @@ The programs in this "tools" folder: where each comes from, its licence, and whe
 
 Generalmajor starts each as a program of its own. None of their code is in Generalmajor.exe.
 
-testdisk     TestDisk and PhotoRec, GPL 2 or later. Ianitor's own build, not the standard one: upstream's git commit
-             02941e1 with Ianitor's patches. Licences: testdisk\licenses.
+testdisk     TestDisk and PhotoRec, GPL 2 or later. Built for Generalmajor on 11 Dec 2026, with Ianitor's build script:
+             upstream's git commit 02941e1 with Ianitor's nine patches, as in Ianitor's commit 18a644e. Not the standard
+             one, nor the older one Ianitor published. Licences: testdisk\licenses.
              Source, with the patches and the build scripts:
              https://github.com/Erlbon/Ianitor/releases/download/tools-2026-12-05/testdisk-source.zip
-             https://github.com/Erlbon/Ianitor/tree/main/testdisk/source
+             https://github.com/Erlbon/Ianitor/tree/18a644e/testdisk/source
 
 qemu         qemu-img 11.0.1 and its DLLs, GPL 2 and LGPL, as MSYS2 builds them. Licences: licenses\qemu (INDEX.txt first).
              Source: https://github.com/Erlbon/Ianitor/releases/download/tools-2026-12-05/effigi-qemu-source.zip

@@ -276,6 +276,13 @@ try
         Do("GPT", s, null, d => storage.Initialise(d.Number, true));
         Do("partition", s, null, d => storage.NewPartition(d.Number), table: true);
         var f = Fill(Part(s).Letter, 900, 5, 60_000);
+        // One that is deleted, to get back.
+        var gone = new byte[40_000];
+        new Random(6).NextBytes(gone);
+        var goneFile = Part(s).Letter + @":\slettet blåbær.bin";
+        using (var w = File.Create(goneFile)) { w.Write(gone); w.Flush(true); }
+        File.Delete(goneFile);
+        File.WriteAllText(Path.Combine(root, "image-gone.txt"), Convert.ToHexString(SHA256.HashData(gone)));
         File.WriteAllLines(Path.Combine(root, "image-files.txt"), f.Select(x => x.Value + " " + x.Key));
         File.WriteAllText(Path.Combine(root, "image-part.txt"), $"{Part(s).Offset} {Part(s).Size}");
         Image(s, "image.img");

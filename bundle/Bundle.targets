@@ -1,10 +1,10 @@
-<!-- The programs Generalmajor starts, put beside it in "tools" when it is published. Each comes from the place its Url says, and only with the
-     fingerprint its Sha256 says: the ones Ianitor's tools-manifest.json names. Nothing is downloaded twice. -->
+<!-- The programs Generalmajor starts, put beside it in "tools" when it is published. Each comes from the place its Url says, or is the file here that Have
+     names, and only with the fingerprint its Sha256 says: for a Url, the one Ianitor's tools-manifest.json names. Nothing is downloaded twice. -->
 <Project>
   <ItemGroup>
-    <!-- Ianitor's own build, with Ianitor's patches: never the standard one. -->
-    <BundledProgram Include="testdisk" Ext="zip" To="testdisk" Take="**\*" Sha256="0d5b2b2bb0714cb7fda5c68f1d6713298fbc08c49b69b726977f8236cac74db1"
-                    Url="https://github.com/Erlbon/Ianitor/releases/download/tools-2026-12-05/testdisk.zip" />
+    <!-- Ianitor's own source, patches and build script, built here: never the standard one, and Ianitor's published one lacks the two newest patches. -->
+    <BundledProgram Include="testdisk" Ext="zip" To="testdisk" Take="**\*" Sha256="d9ba0907efc9e47a8b6f00f355da7e0fa34b44a94c4d74f02552f44422e3205b"
+                    Have="testdisk.zip" />
     <BundledProgram Include="qemu" Ext="zip" To="qemu" Take="**\*" Sha256="96dcd8b64bfea0d8d65044cb332bf3db577863672e0fdf22365669de8a7c6bd4"
                     Url="https://github.com/Erlbon/Ianitor/releases/download/tools-2026-12-05/effigi-qemu.zip" />
     <!-- Only its Python: the rest is another tool's. -->
@@ -22,6 +22,7 @@
     <PropertyGroup>
       <_Pack>$(MSBuildThisFileDirectory)obj\%(BundledProgram.Identity)-$([System.String]::Copy('%(BundledProgram.Sha256)').Substring(0, 12))</_Pack>
       <_File>$(_Pack).%(BundledProgram.Ext)</_File>
+      <_File Condition="'%(BundledProgram.Have)' != ''">$(MSBuildThisFileDirectory)%(BundledProgram.Have)</_File>
     </PropertyGroup>
     <DownloadFile SourceUrl="%(BundledProgram.Url)" DestinationFolder="$(MSBuildThisFileDirectory)obj" DestinationFileName="$([System.IO.Path]::GetFileName('$(_File)'))" Condition="!Exists('$(_File)')" Retries="2" />
     <VerifyFileHash File="$(_File)" Algorithm="SHA256" Hash="%(BundledProgram.Sha256)" />

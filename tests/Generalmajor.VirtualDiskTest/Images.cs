@@ -15,7 +15,9 @@ internal sealed class Images(string root, string tools, Action<string> say, Acti
     public bool Write() => true;
     public bool Typed(string question, string want) => true;
     public string BackupFolder() => Path.Combine(Work, "saved");
-    public string CopyFolder() => Path.Combine(Work, "copied");
+    public string CopyFolder() => Directory.CreateDirectory(copied = Path.Combine(Work, $"copied {++copies} blåbær")).FullName;
+    private string copied = "";
+    private int copies;
 
     private void Is(string what, bool ok, string detail = "") => check(what, ok, detail);
 
@@ -76,20 +78,32 @@ internal sealed class Images(string root, string tools, Action<string> say, Acti
         {
             s.ShowFiles(found);
             Wait(s);
-            Is("it lists the files of it", s.Files is { Count: > 0 }, $"{s.Files?.Count}: {string.Join(", ", (s.Files ?? []).Take(4).Select(f => f.Name))} {s.Note}");
-            if (s.Files is { Count: > 0 } list)
-            {
-                s.FileTicks.Add(list[0].Key);
-                s.Copy(found, false);
-                Wait(s);
-                say("      copying files out: " + s.Note);
-            }
+            Is("it lists the files of it", s.Files?.Any(f => f.Name == "Folder 3") == true, $"{s.Files?.Count}: {string.Join(", ", (s.Files ?? []).Take(4).Select(f => f.Name))} {s.Note}");
+            CopyOut(s, found, "before its table is written");
         }
         s.WriteTable();
         Wait(s);
         Is("it writes the table", s.Done is { Ok: true }, s.Done?.Text ?? s.Note);
         s = Open(lost);
         Is("the partition is in the table again", s.Result?.Current.Any(p => p.Start * S == part.Offset && p.Size * S == part.Size) == true);
+        // The window's rows are the proposed ones: only they say which file system it is.
+        if (s.Result?.Proposed.FirstOrDefault(p => p.Start * S == part.Offset) is { } again)
+        {
+            s.ShowFiles(again);
+            Wait(s);
+            CopyOut(s, again, "from the partition");
+            s.ShowDeleted(again);
+            Wait(s);
+            var gone = s.Deleted?.FirstOrDefault(f => f.Name.Contains("slettet blåbær.bin"));
+            Is("it lists the deleted file", gone is not null, $"{s.Deleted?.Count}: {string.Join(", ", (s.Deleted ?? []).Take(4).Select(f => f.Name))} {s.Note}");
+            if (gone is not null)
+            {
+                s.DeletedTicks.Add(gone.Key);
+                s.Copy(again, true);
+                Wait(s);
+                Is("it copies the deleted file out, right to the last byte", Hashes(copied).SequenceEqual([File.ReadAllText(Path.Combine(root, "image-gone.txt"))]), s.Note);
+            }
+        }
         Is("the partition itself is untouched", Same(lost, Path.Combine(root, "image.img"), part.Offset, part.Size));
 
         // A broken boot sector.
@@ -114,17 +128,23 @@ internal sealed class Images(string root, string tools, Action<string> say, Acti
         {
             s.Rebuild(r);
             Wait(s);
-            if (s.Note == TdSession.OldBuild) say("      rebuilding a boot sector: " + s.Note);
-            else
+            Is("it works out a new boot sector", s.Rebuilt(r) is { CanWrite: true }, s.Rebuilt(r)?.Text ?? s.Note);
+            Is("and has written nothing yet", Get(boot, part.Offset, S).All(x => x == 0));
+            s.WriteRebuilt(r);
+            Wait(s);
+            Is("it writes it", s.Done is { Ok: true }, s.Done?.Text ?? s.Note);
+            // The geometry words are not NTFS's: sector size to cluster size, length, MFT, mirror, record sizes.
+            var now = Get(boot, part.Offset, S);
+            Is("it is as it was", now.AsSpan(0x0B, 3).SequenceEqual(right.AsSpan(0x0B, 3)) && now.AsSpan(0x28, 0x1D).SequenceEqual(right.AsSpan(0x28, 0x1D)));
+            Is("its backup too", Get(boot, part.Offset + part.Size - S, S).SequenceEqual(now));
+            s = Open(boot);
+            if (s.Result?.Current.FirstOrDefault(p => p.Start * S == part.Offset) is { } open)
             {
-                Is("it works out a new boot sector", s.Rebuilt(r) is { CanWrite: true }, s.Rebuilt(r)?.Text ?? s.Note);
-                s.WriteRebuilt(r);
+                s.ShowFiles(open);
                 Wait(s);
-                Is("it writes it", s.Done is { Ok: true }, s.Done?.Text ?? s.Note);
-                // The geometry words are not NTFS's: sector size to cluster size, length, MFT, mirror, record sizes.
-                var now = Get(boot, part.Offset, S);
-                Is("it is as it was", now.AsSpan(0x0B, 3).SequenceEqual(right.AsSpan(0x0B, 3)) && now.AsSpan(0x28, 0x1D).SequenceEqual(right.AsSpan(0x28, 0x1D)));
+                CopyOut(s, open, "from the rebuilt partition");
             }
+            else Is("the rebuilt partition", false, s.Note);
         }
         else Is("the partition without boot sectors", false, s.Note);
 
@@ -142,7 +162,7 @@ internal sealed class Images(string root, string tools, Action<string> say, Acti
             Wait(s);
             Is("it mends the MFT", s.Done is { Ok: true } && Get(mft, mirror, 4096).SequenceEqual(before), s.Done?.Text ?? s.Note);
             s = Open(mft);
-            m = s.Result!.Current.First(p => p.Start * S == part.Offset);
+            m = s.Result!.Proposed.First(p => p.Start * S == part.Offset);
             s.ShowFiles(m);
             Wait(s);
             Is("files of the mended partition", s.Files is { Count: > 0 }, s.Note);
@@ -153,6 +173,17 @@ internal sealed class Images(string root, string tools, Action<string> say, Acti
         else Is("the partition with the broken MFT", false, s.Note);
         foreach (var f in new[] { lost, boot, mft }) File.Delete(f);
     }
+
+    private void CopyOut(TdSession s, TdPart p, string when)
+    {
+        s.FileTicks.Add("Folder 3");
+        s.Copy(p, false);
+        Wait(s);
+        var want = File.ReadLines(Path.Combine(root, "image-files.txt")).Where(l => l[65..].StartsWith(@"\Folder 3\")).Select(l => l[..64]).Order().ToList();
+        Is($"it copies a folder out, {when}: every file right to the last byte", want.Count > 0 && Hashes(copied).SequenceEqual(want), $"{want.Count} files; {s.Note}");
+    }
+
+    private static List<string> Hashes(string folder) => new DirectoryInfo(folder).GetFiles("*", SearchOption.AllDirectories).Select(f => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f.FullName)))).Order().ToList();
 
     private static bool Same(string a, string b, long at, long count)
     {
@@ -201,10 +232,15 @@ internal sealed class Images(string root, string tools, Action<string> say, Acti
         File.WriteAllLines(select, list.Selection);
         var back = Run("restore", "--state", state, "--select", select, "--out", to, "--report", Path.Combine(to, "recovery-report.txt"));
         Is("the restore", back.State == "done", $"{back.Message} {back.Restore}");
+        if (whole)
+        {
+            Is("every file is right, to the last byte", Right(to) == files.Count, $"{Right(to)} of {files.Count}");
+            Is("the deleted one too", Hashes(to).Contains(File.ReadAllText(Path.Combine(root, "image-gone.txt"))));
+            return;
+        }
         // The format told the virtual disk to forget what was on it (as it tells an SSD): those read as zeros, and that is said.
         Is("the files are right, to the last byte, or said to be zeros", Right(to) + RestoreResult.Zeros(to) >= list.Count(null) - 5 && Right(to) > 0, $"{RestoreResult.Zeros(to)} zeros; {Right(to)} of {files.Count}");
 
-        if (whole) return;
         var main = probe.Main?.Number ?? 0;
         var rec = new SalvagePhotoRec(t.PhotoRec, p, main, Path.Combine(work, "photorec"), work);
         var most = Stopwatch.StartNew();
