@@ -26,10 +26,10 @@ As in Ianitor, where each tool comes from: outside the rescue stick (IanitorPE),
 
 | | Kinds |
 |---|---|
-| Read | .vhd, .img (and .raw, .dd, .bin, .iso), .vhdx, .qcow2, .vmdk, .vdi, .hdd, .dmg, .qed, .qcow, bochs, cloop, .img.gz, .img.xz, .img.zst, .E01, .Ex01, Clonezilla folders |
-| Made | .vhd, .img, .vhdx, .qcow2, .vmdk, .vdi, .hdd, .img.zst, .E01, .Ex01, Clonezilla folders |
+| Read | .vhd, .img (and .raw, .dd, .bin, .iso), split raw (.001, .002, …), .vhdx, .qcow2, .vmdk, .vdi, .hdd, .dmg, .ova, .simg, .qed, .qcow, bochs, cloop, .img.gz, .img.xz, .img.zst, .img.lz4, .img.bz2, .E01, .Ex01, .aff4, Clonezilla folders |
+| Made | .vhd, .img, .vhdx, .qcow2, .vmdk, .vdi, .hdd, .img.zst, .img.lz4, .E01, .Ex01, .aff4, Clonezilla folders |
 
-Every image is read back and compared before it is called done. A kind that is not .vhd or .img goes by way of a raw working file, so it needs room for that too. An .E01 stores an MD5 of the disk and what was typed about the case; a text report beside it adds its SHA-256. Ex01 is experimental: its author, libewf, calls writing it work in progress. Clonezilla is experimental: the folders follow its published format, but no real Clonezilla has made or restored one for Effigi yet.
+Every image is read back and compared before it is called done. When running as administrator against a physical disk, .vhdx is written directly as a dynamic VHDX via Windows VirtDisk (supporting both 512-byte and 4Kn disks without a raw working copy); other kinds that are not .vhd or .img go by way of a raw working file (or stream directly for .img.zst when space is tight). An .aff4 stores SHA-256 and SHA-512 hashes plus case metadata inside the file itself. An .E01 stores an MD5 of the disk and what was typed about the case; a text report beside it adds its SHA-256. Ex01 is experimental: its author, libewf, calls writing it work in progress. Clonezilla is experimental: the folders follow its published format, but no real Clonezilla has made or restored one for Effigi yet.
 
 ## Other programs it uses
 
