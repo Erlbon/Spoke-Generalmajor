@@ -457,7 +457,7 @@ public sealed partial class EffigiTests
     public void Without_the_programs_every_other_kind_says_which_one_is_missing()
     {
         EffigiTools.Folder = Path.Combine(dir, "nothing here");
-        Assert.Equal(["vhdx qemu-img.exe", "vhd ", "img ", "qcow2 qemu-img.exe", "vmdk qemu-img.exe", "vdi qemu-img.exe", "hdd qemu-img.exe", "e01 ewfacquire.exe", "ex01 ewfacquire.exe", "zst zstd.exe", "clonezilla zstd.exe"], EffigiImages.Made.Select(f => $"{f} {EffigiImages.Needs(f)}"));
+        Assert.Equal(["vhdx qemu-img.exe", "vhd ", "img ", "qcow2 qemu-img.exe", "vmdk qemu-img.exe", "vdi qemu-img.exe", "hdd qemu-img.exe", "e01 ewfacquire.exe", "ex01 ewfacquire.exe", "aff4 ", "zst zstd.exe", "lz4 ", "clonezilla zstd.exe"], EffigiImages.Made.Select(f => $"{f} {EffigiImages.Needs(f)}"));
         Write("x.vhdx", [.. "vhdxfile"u8, .. new byte[MiB]]);
         Write("x.xz", [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0, .. new byte[MiB]]);
         Assert.Equal("Effigi cannot use this kind of image yet: that needs qemu-img.exe.", EffigiImages.About(Path.Combine(dir, "x.vhdx")).Message);

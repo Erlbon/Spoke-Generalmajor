@@ -33,7 +33,7 @@ public static partial class EffigiImages
     public const string Working = ".effigi-working.img";
 
     /// <summary>What an image can be made as, in the window's order.</summary>
-    public static readonly IReadOnlyList<string> Made = ["vhdx", "vhd", "img", "qcow2", "vmdk", "vdi", "hdd", "e01", "ex01", "zst", "clonezilla"];
+    public static readonly IReadOnlyList<string> Made = ["vhdx", "vhd", "img", "qcow2", "vmdk", "vdi", "hdd", "e01", "ex01", "aff4", "zst", "lz4", "clonezilla"];
 
     private static readonly string[] foreign = ["qcow2", "vmdk", "vdi", "hdd", "dmg", "qed", "qcow", "bochs", "cloop"], raw = ["raw", "dd", "bin", "iso"];
 
@@ -44,25 +44,26 @@ public static partial class EffigiImages
         "hds" => "hdd",
         "001" => "001",
         "ova" => "ova",
+        "simg" => "simg",
         var e when raw.Contains(e) => "img",
-        var e when Made.Contains(e) || foreign.Contains(e) || e is "gz" or "xz" => e,
+        var e when Made.Contains(e) || foreign.Contains(e) || e is "gz" or "xz" or "bz2" => e,
         _ => "",
     };
 
     public static string Text(string format) => format switch
     {
-        "vhdx" => "VHDX: Windows and Hyper-V", "vpc" => "VHD: a growing one", "vhd" => "VHD: old Hyper-V, Azure", "img" => ".img: raw, for Linux tools", "001" => "split raw (.001, .002, ...)", "ova" => "OVA: VM appliance (.ova, reads the .vmdk inside)", "qcow2" => "qcow2: QEMU, KVM, Proxmox", "vmdk" => "vmdk: VMware", "vdi" => "vdi: VirtualBox",
-        "e01" => "E01: evidence file (EnCase, FTK, Autopsy)", "ex01" => "Ex01: EnCase 7 (experimental)", "hdd" => "Parallels .hdd", "dmg" => "dmg: Apple disk image (experimental support)", "qed" => "QED: old QEMU (experimental support)",
+        "vhdx" => "VHDX: Windows and Hyper-V", "vpc" => "VHD: a growing one", "vhd" => "VHD: old Hyper-V, Azure", "img" => ".img: raw, for Linux tools", "001" => "split raw (.001, .002, ...)", "ova" => "OVA: VM appliance (.ova, reads the .vmdk inside)", "simg" => "Android sparse image (.simg)", "qcow2" => "qcow2: QEMU, KVM, Proxmox", "vmdk" => "vmdk: VMware", "vdi" => "vdi: VirtualBox",
+        "e01" => "E01: evidence file (EnCase, FTK, Autopsy)", "ex01" => "Ex01: EnCase 7 (experimental)", "aff4" => "AFF4: open forensic image (SHA-256 & SHA-512)", "hdd" => "Parallels .hdd", "dmg" => "dmg: Apple disk image (experimental support)", "qed" => "QED: old QEMU (experimental support)",
         "qcow" => "qcow v1: old QEMU (experimental support)", "bochs" => "bochs: Bochs emulator (experimental support)",
-        "cloop" => "cloop: compressed Linux image (experimental support)", "clonezilla" => "Clonezilla image folder (experimental support)", "gz" => "gzip: compressed raw image (.img.gz)", "xz" => "xz: compressed raw image (.img.xz)",
-        "zst" => "zstd: compressed raw image (.img.zst)", _ => "",
+        "cloop" => "cloop: compressed Linux image (experimental support)", "clonezilla" => "Clonezilla image folder (experimental support)", "gz" => "gzip: compressed raw image (.img.gz)", "xz" => "xz: compressed raw image (.img.xz)", "bz2" => "bzip2: compressed raw image (.img.bz2)",
+        "zst" => "zstd: compressed raw image (.img.zst)", "lz4" => "lz4: fast compressed raw image (.img.lz4)", _ => "",
     };
 
     /// <summary>The program that format needs and that is not here; nothing when it can be made or read.</summary>
     public static string Needs(string format)
     {
         if (EffigiEwf.Is(format)) return EffigiEwf.Missing;
-        var program = format switch { "vhd" or "img" or "001" or "gz" => "", "zst" or "clonezilla" => EffigiTools.Zstd, "xz" => EffigiTools.Xz, _ => EffigiTools.QemuImg };
+        var program = format switch { "vhd" or "img" or "001" or "gz" or "lz4" or "bz2" or "simg" or "aff4" => "", "zst" or "clonezilla" => EffigiTools.Zstd, "xz" => EffigiTools.Xz, _ => EffigiTools.QemuImg };
         return program.Length == 0 || File.Exists(program) ? "" : Path.GetFileName(program);
     }
 
@@ -233,6 +234,18 @@ public static partial class EffigiImages
                 if (ova is null) return No(ovaWhy);
                 size = ova.DiskSize;
             }
+            else if (format == "simg")
+            {
+                var (simg, simgWhy) = EffigiSimg.Inspect(path);
+                if (simg is null) return No(simgWhy);
+                size = simg.DiskSize;
+            }
+            else if (format == "aff4")
+            {
+                var (aff4, aff4Why) = EffigiAff4.Inspect(path);
+                if (aff4 is null) return No(aff4Why);
+                size = aff4.Size;
+            }
             else if (EffigiTools.IsQemu(format))
             {
                 (why, var parts) = Others(path, format);
@@ -264,7 +277,7 @@ public static partial class EffigiImages
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or System.ComponentModel.Win32Exception) { return No($"The file cannot be read: {e.Message.TrimEnd('.')}."); }
     }
 
-    [GeneratedRegex(@"\.(tar|tgz|txz|tzst)(\.(gz|xz|zst))?$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\.(tar|tgz|txz|tzst|tbz2|tbz)(\.(gz|xz|zst|lz4|bz2))?$", RegexOptions.IgnoreCase)]
     private static partial Regex TarName();
 
     /// <summary>What a file is by its first and last bytes, whatever its name says.</summary>
@@ -287,7 +300,9 @@ public static partial class EffigiImages
         if (Ending(path) == "ova" && b.AsSpan(257, 5).SequenceEqual("ustar"u8)) return "ova";
         return b switch
         {
-            [0x1F, 0x8B, 0x08, ..] => "gz", [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0, ..] => "xz", [0x28, 0xB5, 0x2F, 0xFD, ..] => "zst", [0x45, 0x56, 0x46, 0x09, 0x0D, 0x0A, 0xFF, 0, ..] => "e01", [0x45, 0x56, 0x46, 0x32, 0x0D, 0x0A, 0x81, 0, ..] => "ex01",
+            [0x1F, 0x8B, 0x08, ..] => "gz", [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0, ..] => "xz", [0x28, 0xB5, 0x2F, 0xFD, ..] => "zst", [0x04, 0x22, 0x4D, 0x18, ..] => "lz4", [0x42, 0x5A, 0x68, >= (byte)'1' and <= (byte)'9', ..] => "bz2",
+            [0x3A, 0xFF, 0x26, 0xED, ..] => "simg", [0x50, 0x4B, 0x03, 0x04, ..] when EffigiAff4.LooksLike(path) => "aff4",
+            [0x45, 0x56, 0x46, 0x09, 0x0D, 0x0A, 0xFF, 0, ..] => "e01", [0x45, 0x56, 0x46, 0x32, 0x0D, 0x0A, 0x81, 0, ..] => "ex01",
             [0x4C, 0x56, 0x46, 0x09, 0x0D, 0x0A, 0xFF, 0, ..] or [0x4C, 0x45, 0x46, 0x32, 0x0D, 0x0A, 0x81, 0, ..] => "l01", [0x51, 0x46, 0x49, 0xFB, 0, 0, 0, 1, ..] => "qcow", [0x51, 0x46, 0x49, 0xFB, ..] => "qcow2", [0x51, 0x45, 0x44, 0, ..] => "qed",
             _ => Is("vhdxfile"u8) ? "vhdx" : Is("KDMV"u8) || Is("# Disk DescriptorFile"u8) ? "vmdk" : Is("WithoutFreeSpace"u8) || Is("WithouFreSpacExt"u8) ? "hdd" : Is("Bochs Virtual HD Image"u8) ? "bochs"
                 : Is("#!/bin/sh\n#V2.0 Format\nmodprobe cloop"u8) ? "cloop" : BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(64)) == 0xBEDA107F ? "vdi" : "",
@@ -329,7 +344,7 @@ public static partial class EffigiImages
         path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         var d = new EffigiDisk
         {
-            Disk = new() { Number = -2, Name = Bare(path), Size = i.DiskSize, SectorSize = EffigiEwf.Is(i.Format) ? EffigiEwf.Read(path).Inside?.Sector ?? 512 : 512, BusType = "File", UniqueId = "IMAGE-" + path },
+            Disk = new() { Number = -2, Name = Bare(path), Size = i.DiskSize, SectorSize = EffigiEwf.Is(i.Format) ? EffigiEwf.Read(path).Inside?.Sector ?? 512 : i.Format == "aff4" ? EffigiAff4.Inspect(path).Info?.Sector ?? 512 : 512, BusType = "File", UniqueId = "IMAGE-" + path },
             Target = path, IsFile = true, ImageFile = path, ImageFormat = i.Format, WholeOnly = i.Format is not ("vhd" or "vpc" or "vhdx" or "img" or "001"),
         };
         d = DirectRead(i.Format) ? d.WithTable() : WithTable(d);
@@ -358,7 +373,7 @@ public static partial class EffigiImages
         {
             var count = (int)Math.Min(1 << 20, d.Size);
             if (EffigiTools.IsQemu(d.ImageFormat)) EffigiTools.Convert(EffigiTools.Image(d.Target, d.ImageFormat, count), part, "img", _ => { }, default);
-            else File.WriteAllBytes(part, d.ImageFormat == "clonezilla" ? EffigiClonezilla.Read(d.Target).Image!.Head : EffigiEwf.Is(d.ImageFormat) ? EffigiEwf.Start(d.Target, count) : EffigiTools.Start(d.Target, d.ImageFormat, count));
+            else File.WriteAllBytes(part, d.ImageFormat == "clonezilla" ? EffigiClonezilla.Read(d.Target).Image!.Head : EffigiEwf.Is(d.ImageFormat) ? EffigiEwf.Start(d.Target, count) : d.ImageFormat == "simg" ? EffigiSimg.Start(d.Target, count) : d.ImageFormat == "aff4" ? EffigiAff4.Start(d.Target, count) : EffigiTools.Start(d.Target, d.ImageFormat, count));
             EffigiMedium.MakeSparse(part);
             using (var s = new FileStream(part, FileMode.Open, FileAccess.ReadWrite))
             {
@@ -472,7 +487,7 @@ public static partial class EffigiImages
 
     private static bool There(string path, string format) => File.Exists(path) || Directory.Exists(path) || EffigiEwf.Is(format) && EffigiEwf.Taken(path);
 
-    private static string End(string format) => format switch { "e01" => "E01", "ex01" => "Ex01", "zst" => "img.zst", _ => format };
+    private static string End(string format) => format switch { "e01" => "E01", "ex01" => "Ex01", "zst" => "img.zst", "lz4" => "img.lz4", _ => format };
 
     /// <summary>The same file, as another kind.</summary>
     public static string As(string path, string format) => Path.Combine(Path.GetDirectoryName(path) ?? "", Bare(path) + "." + End(format));
@@ -530,7 +545,7 @@ public static partial class EffigiImages
         var why = new List<string>();
         var convert = old.ImageFile.Length > 0;
         var format = Made.Contains(Ending(path)) ? Ending(path) : "";
-        if (format.Length == 0) why.Add("The file name must end in .vhdx, .vhd, .img, .qcow2, .vmdk, .vdi, .hdd, .E01, .Ex01, .zst or .clonezilla.");
+        if (format.Length == 0) why.Add("The file name must end in .vhdx, .vhd, .img, .qcow2, .vmdk, .vdi, .hdd, .E01, .Ex01, .aff4, .zst, .lz4 or .clonezilla.");
         else if (Missing(format) is { Length: > 0 } m) why.Add(m);
         if ((format == "vhd" || (EffigiTools.IsQemu(format) && !(format == "vhdx" && EffigiVhdx.CanUseDirect))) && old.Sector != 512) why.Add($"A .{format} file holds 512-byte sectors only; the From disk has {old.Sector}-byte sectors.");
         if (format == "vhd" && old.Size > 2040L << 30) why.Add("A .vhd file can be at most 2040 GB.");
