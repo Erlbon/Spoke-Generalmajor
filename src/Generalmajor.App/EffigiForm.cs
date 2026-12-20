@@ -621,7 +621,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         if (old is null || to is null) return;
         if (Root.Length == 0)
         {
-            (note, noteBad, step) = ("The IanitorPE stick was not found. The copy saves its progress and logs on the stick, so it cannot start without it. Plug the stick in and press Look again.", true, "pick");
+            (note, noteBad, step) = (EffigiJob.MissingRoot("copy"), true, "pick");
             ShowAll();
             return;
         }

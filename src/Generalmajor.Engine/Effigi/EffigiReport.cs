@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text;
 
 namespace Generalmajor.Engine;
@@ -5,11 +6,49 @@ namespace Generalmajor.Engine;
 // The report of an every-byte copy, in plain text.
 public sealed partial class EffigiJob
 {
-    /// <summary>The words about hidden space: this program does not ask the drive, and says so.</summary>
-    public static string HiddenText(EffigiDisk d) => d.ImageFile.Length > 0 ? "An image file has no hidden space to look for."
-        : "Hidden space was NOT checked: " + (d.IsFile || d.Disk.BusType is "File Backed Virtual" or "Virtual" ? "an image file or a virtual disk has no drive to ask." : "this version of Effigi does not ask the drive about it.");
+    private string hidden = "";
 
-    private string Hidden => HiddenText(old);
+    internal Func<EffigiDisk, string>? HiddenCheck { get; init; }
+
+    /// <summary>Asks a physical SATA/NVMe drive about hidden space (HPA / DCO) using read-only IDENTIFY commands.</summary>
+    public static string HiddenText(EffigiDisk d)
+    {
+        if (d.ImageFile.Length > 0) return "An image file has no hidden space to look for.";
+        if (d.IsFile || d.Disk.BusType is "File Backed Virtual" or "Virtual") return "Hidden space was NOT checked: an image file or a virtual disk has no drive to ask.";
+        if (d.Disk.BusType.Equals("NVMe", StringComparison.OrdinalIgnoreCase)) return "Checked: NVMe drive (it has no hidden area of the HPA / DCO kind).";
+        try
+        {
+            using var h = RawDisk.OpenRead(d.Target);
+            var drive = new RawDrive(h);
+            if (NvmeDrive.Identify(drive) is not null) return "Checked: NVMe drive (it has no hidden area of the HPA / DCO kind).";
+            if (AtaDrive.Identify(drive) is { } ata) return FormatHidden(ata, d.Sector);
+            return "Hidden space was NOT checked: the drive did not answer the hidden-space questions (many USB boxes do not pass them on).";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            return $"Hidden space was NOT checked: the drive could not be asked ({e.Message.TrimEnd('.')}).";
+        }
+    }
+
+    internal static string FormatHidden(AtaInfo ata, int sector)
+    {
+        var ss = (ulong)(sector > 0 ? sector : 512);
+        var hpa = ata.NativeSectors > ata.UserSectors && ata.UserSectors > 0 ? (long)((ata.NativeSectors - ata.UserSectors) * ss) : 0;
+        var top = Math.Max(ata.UserSectors, ata.NativeSectors);
+        var dco = ata.DcoSectors > top && top > 0 ? (long)((ata.DcoSectors - top) * ss) : 0;
+        if (hpa > 0 || dco > 0)
+        {
+            var found = new List<string>();
+            if (hpa > 0) found.Add($"an HPA of {Words.Size(hpa)} (NOT reached)");
+            if (dco > 0) found.Add($"a DCO of {Words.Size(dco)} (NOT reached)");
+            return "FOUND hidden space: " + string.Join("; ", found) + ".";
+        }
+        return !ata.HpaSupported && !ata.DcoSupported
+            ? "Checked: none found (the drive says it has no hidden-area feature)."
+            : "Checked: none found (drive answered ATA IDENTIFY, HPA and DCO checks).";
+    }
+
+    private string Hidden => hidden.Length > 0 ? hidden : hidden = (HiddenCheck ?? HiddenText)(old);
 
     private string ReportText(string state, string message)
     {

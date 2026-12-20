@@ -147,11 +147,24 @@ public sealed partial class EffigiJob
                 return l;
             }
             var parts = Parts();
-            var w = parts.FirstOrDefault(p => p.Offset == windows.Offset);
+            var candidates = old.Parts.Where(p => p.Kind == "data" && p.IsNtfs)
+                .OrderByDescending(p => p.Offset == windows.Offset)
+                .Select(p => parts.FirstOrDefault(x => x.Offset == p.Offset))
+                .OfType<Partition>()
+                .ToList();
+            if (candidates.Count == 0) { add("Start files written", false, "Windows or system partition not found on the copy", ""); return; }
+            Partition? w = null;
+            var wl = "";
+            foreach (var c in candidates)
+            {
+                var l = LetterOf(c);
+                if (!File.Exists(l + @":\Windows\System32\config\SYSTEM")) continue;
+                (w, wl) = (c, l);
+                break;
+            }
+            if (w is null) { add("Start files written", true, "no Windows on the copy: nothing to do", ""); return; }
             var s = uefi ? parts.FirstOrDefault(p => EffigiTable.KindOf(p.GptType, p.MbrType) == "efi") : parts.FirstOrDefault(p => p.IsActive) ?? w;
-            if (w is null || s is null) { add("Start files written", false, "Windows or system partition not found on the copy", ""); return; }
-            var wl = LetterOf(w);
-            if (!File.Exists(wl + @":\Windows\System32\config\SYSTEM")) { add("Start files written", true, "no Windows on the copy: nothing to do", ""); return; }
+            if (s is null) { add("Start files written", false, "Windows or system partition not found on the copy", ""); return; }
             root = (s.Offset == w.Offset ? wl : LetterOf(s)) + @":\";
             moved = MoveOldBcd(root, uefi, Folder);
             var (code, said) = Bcdboot(wl + @":\Windows", $"/s {root.TrimEnd('\\')} /f {(uefi ? "UEFI" : "BIOS")} /c");

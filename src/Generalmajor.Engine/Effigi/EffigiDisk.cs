@@ -126,6 +126,9 @@ public sealed record EffigiDisk
     /// <summary>The copy goes into this image file. It stays the From disk exactly.</summary>
     public bool IsImageTarget { get; init; }
 
+    /// <summary>Written directly into the final image (e.g. native VirtDisk dynamic .vhdx) without a raw working copy.</summary>
+    public bool DirectTarget { get; init; }
+
     /// <summary>A .img as the From disk: copied whole.</summary>
     public bool WholeOnly { get; init; }
 
