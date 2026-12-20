@@ -27,7 +27,7 @@ public static partial class EffigiImages
     internal static bool DirectRead(string format) => Own.Contains(format) || format == "001";
 
     /// <summary>True when writing a real physical disk directly into a native dynamic VHDX via VirtDisk.dll (no raw working file, supports 4Kn).</summary>
-    internal static bool DirectVhdx(EffigiDisk old, string format) => format == "vhdx" && EffigiVhdx.CanUseDirect && !old.IsFile;
+    public static bool DirectVhdx(EffigiDisk old, string format) => format == "vhdx" && EffigiVhdx.CanUseDirect && !old.IsFile;
 
     /// <summary>The end of the name of the raw working copy that an image of another kind is made from.</summary>
     public const string Working = ".effigi-working.img";

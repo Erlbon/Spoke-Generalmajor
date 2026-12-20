@@ -75,15 +75,21 @@ internal sealed partial class EffigiForm
     {
         var (o, t) = (old!, to!);
         var where = $"beside it, beside the result, or {(Pc.IsPe ? "on the stick" : "in Effigi's copies folder")}: wherever there is room";
-        if (o.ImageFile.Length > 0 && !EffigiImages.Own.Contains(o.ImageFormat) && !(IsConvert && EffigiTools.IsQemu(o.ImageFormat) && EffigiTools.IsQemu(t.ImageFormat)))
+        var needsUnpack = o.ImageFile.Length > 0 && !EffigiImages.Own.Contains(o.ImageFormat)
+            && !(IsConvert && EffigiTools.IsQemu(o.ImageFormat) && EffigiTools.IsQemu(t.ImageFormat))
+            && !(IsConvert && o.ImageFormat is "gz" or "xz" && t.ImageFormat == "zst")
+            && (o.ImageFormat != "001" || IsConvert && (EffigiTools.IsQemu(t.ImageFormat) || EffigiEwf.Is(t.ImageFormat) || t.ImageFormat == "clonezilla"));
+        if (needsUnpack)
             yield return EffigiEwf.Is(o.ImageFormat) ? $"The {EffigiTools.Word(o.ImageFormat)} is first unpacked into a raw working file of {Words.Size(o.Size)} ({where}) and checked against the MD5 stored inside it. The working file is deleted when the job has ended; the {EffigiTools.Word(o.ImageFormat)} itself is only read."
+                : o.ImageFormat == "aff4" ? $"The AFF4 file is first unpacked into a raw working file of {Words.Size(o.Size)} ({where}) and checked against the SHA-256 and SHA-512 stored inside it. The working file is deleted when the job has ended; the AFF4 file itself is only read."
                 : o.ImageFormat == "clonezilla" ? $"The Clonezilla image is first rebuilt as a raw disk file of {Words.Size(o.Size)} ({where}), and every checksum in its partclone images is checked as it is read. The working file is deleted when the job has ended; the image folder itself is only read. Experimental support: Effigi has not yet read an image made by a real Clonezilla."
                 : $"The {EffigiTools.Word(o.ImageFormat)} is first unpacked into a raw working file of {Words.Size(o.Size)} ({where}), and checked as it is unpacked. The working file is deleted when the job has ended; the image file itself is only read.";
         if (!t.IsImageTarget) yield break;
         if (IsConvert && (toSpecial.Length > 0 || t.ImageFormat == "hdd"))
             yield return $"Experimental: Effigi makes this file and reads it back, but has not tried it on {toSpecial switch { "esxi" => "ESXi", "azure" => "Azure", _ => "Parallels" }}.";
-        if (EffigiImages.Own.Contains(t.ImageFormat)) yield break;
+        if (EffigiImages.Own.Contains(t.ImageFormat) || t.DirectTarget) yield break;
         var word = EffigiTools.Word(t.ImageFormat);
+        var hashed = t.ImageFormat is "zst" or "lz4" or "aff4" || EffigiEwf.Is(t.ImageFormat);
         if (t.ImageFormat == "clonezilla")
         {
             if (!IsConvert) yield return "The copy goes into a raw working copy first. That is written into the Clonezilla image folder, the folder is read back and checked against the raw copy, and only then is the working copy deleted.";
@@ -91,8 +97,8 @@ internal sealed partial class EffigiForm
         }
         else if (!IsConvert) yield return $"The copy goes into a raw working copy first. The {word} is made from that, read back whole and checked, and only then is the working copy deleted.{(t.ImageFormat == "zst" || EffigiEwf.Is(t.ImageFormat) ? $" A text report is written beside the {word}." : "")}";
         else if (EffigiEwf.Is(t.ImageFormat)) yield return "A text report is written beside it.";
-        if (t.ImageFormat == "clonezilla" && EveryByte) yield return "A Clonezilla image holds the partitions only, and of NTFS only what is used. For TestDisk or as evidence, take .img or zstd.";
-        if (!IsConvert && !EveryByte && (t.ImageFormat == "zst" || EffigiEwf.Is(t.ImageFormat))) yield return $"Only the used space is copied, so the {word} holds zeros where the disk is empty and its hash is not the disk's own. For an evidence copy, tick Copy every byte.";
+        if (t.ImageFormat == "clonezilla" && EveryByte) yield return "A Clonezilla image holds the partitions only, and of NTFS only what is used. For TestDisk or as evidence, take .img, zstd or AFF4.";
+        if (!IsConvert && !EveryByte && hashed) yield return $"Only the used space is copied, so the {word} holds zeros where the disk is empty and its hash is not the disk's own. For an evidence copy, tick Copy every byte.";
     }
 
     private static CheckBox Tick(string text, bool on, Font font, int left, Action<bool> changed)
@@ -124,8 +130,8 @@ internal sealed partial class EffigiForm
         else if (why.Count > 0) foreach (var w in why) c.Controls.Add(Plain(w, "bad", Theme.Bad));
         else if (IsConvert)
         {
-            c.Controls.Add(Plain($"1. {Path.GetFileName(old.ImageFile)} ({old.ImageFormat.ToUpperInvariant()}, a disk of {Words.Size(old.Size)}) is {(to.ImageFormat == "zst" || EffigiEwf.Is(to.ImageFormat) ? "packed" : to.ImageFormat == "clonezilla" ? "written" : "converted")} into {Path.GetFileName(to.ImageFile)} ({EffigiImages.Text(to.ImageFormat)})."));
-            c.Controls.Add(Plain(to.ImageFormat == "clonezilla" ? "2. The folder is read back whole: every checksum in it, and every block against the source." : EffigiEwf.Is(to.ImageFormat) ? $"2. The {EffigiTools.Word(to.ImageFormat)} is read back whole: every block against its own checksum, and its hash against the hash of what went in." : to.ImageFormat == "zst" ? "2. The result is read back whole: its own checksum, and its hash against the hash of what went in." : "2. The two files are compared, byte for byte: the result must hold the same disk as the source. This takes about as long as the convert."));
+            c.Controls.Add(Plain($"1. {Path.GetFileName(old.ImageFile)} ({old.ImageFormat.ToUpperInvariant()}, a disk of {Words.Size(old.Size)}) is {(to.ImageFormat is "zst" or "lz4" or "aff4" || EffigiEwf.Is(to.ImageFormat) ? "packed" : to.ImageFormat == "clonezilla" ? "written" : "converted")} into {Path.GetFileName(to.ImageFile)} ({EffigiImages.Text(to.ImageFormat)})."));
+            c.Controls.Add(Plain(to.ImageFormat == "clonezilla" ? "2. The folder is read back whole: every checksum in it, and every block against the source." : to.ImageFormat == "aff4" ? "2. The AFF4 file is read back whole: its SHA-256 and SHA-512 hashes are checked against what went in." : EffigiEwf.Is(to.ImageFormat) ? $"2. The {EffigiTools.Word(to.ImageFormat)} is read back whole: every block against its own checksum, and its hash against the hash of what went in." : to.ImageFormat is "zst" or "lz4" ? "2. The result is read back whole: its hash is checked against what went in." : "2. The two files are compared, byte for byte: the result must hold the same disk as the source. This takes about as long as the convert."));
             foreach (var r in KindRows()) c.Controls.Add(Dimmed(r));
             c.Controls.Add(Dimmed("The source file is only read and is kept. Nothing inside the disk is changed: the result keeps its disk IDs and partitions."));
         }
@@ -160,7 +166,7 @@ internal sealed partial class EffigiForm
     /// <summary>Goes into the report of an every-byte copy. Never required.</summary>
     private void NotesBox(FlowLayoutPanel c)
     {
-        if (EffigiEwf.Is(to!.ImageFormat)) { EvidenceBoxes(c); return; }
+        if (EffigiEwf.Is(to!.ImageFormat) || to.ImageFormat == "aff4") { EvidenceBoxes(c); return; }
         if (!EveryByte) return;
         c.Controls.Add(new Row("log", "Notes for the report (case number, who handed in the disk, anything the report should say). Not required.", BandWidth - 28, bold: true));
         var box = new TextBox
@@ -227,14 +233,14 @@ internal sealed partial class EffigiForm
             var volume = EffigiImages.VolumeOf(t.ImageFile, volumes);
             var where = volume is null ? "" : $" on {volume.Name}, about {Words.Size(Need(volume))}";
             var goingOn = resume is not null && !fresh;
-            var other = !EffigiImages.Own.Contains(t.ImageFormat);
+            var other = !EffigiImages.Own.Contains(t.ImageFormat) && !t.DirectTarget;
             c.Controls.Add(Plain((IsConvert ? $"Effigi makes {t.ImageFile}{where}, and then compares it with the source. Nothing else on that volume is changed."
                 : goingOn ? other ? $"The copy goes on in the raw working copy {t.Target}, which is then packed into {t.ImageFile} and checked." : $"The copy goes on in {t.ImageFile}."
                 : other ? $"The {EffigiTools.Word(t.ImageFormat)} {t.ImageFile} will be made{where.Replace("about", "up to")} while the raw working copy is there too: first a raw working copy, which is made into the {EffigiTools.Word(t.ImageFormat)}, checked and then deleted. Nothing else on that volume is changed." : $"The image file {t.ImageFile} will be made{where}. Nothing else on that volume is changed.")
-                + (EveryByte ? " Every byte of the From disk goes into it (for TestDisk), and nothing in it is changed afterwards." : "") + (EffigiEwf.Is(t.ImageFormat) ? $" Compression: {ewf.Compression}; parts of at most: {(ewf.Part == "One file" ? "any size (one file)" : ewf.Part)}." : "") + $" {from} itself is only read.", "info"));
+                + (EveryByte ? " Every byte of the From disk goes into it (for TestDisk), and nothing in it is changed afterwards." : "") + (EffigiEwf.Is(t.ImageFormat) ? $" Compression: {ewf.Compression}; parts of at most: {(ewf.Part == "One file" ? "any size (one file)" : ewf.Part)}." : t.ImageFormat == "aff4" ? $" Compression: {ewf.Compression}." : "") + $" {from} itself is only read.", "info"));
             NotesBox(c);
             var row = ButtonRow(c);
-            focusMe = Put(row, Button(IsConvert ? "Convert" : goingOn ? "Go on with the image" : t.ImageFormat == "zst" ? "Make the zstd file" : EffigiEwf.Is(t.ImageFormat) ? "Make the " + EffigiTools.Word(t.ImageFormat) : t.ImageFormat == "clonezilla" ? "Make the Clonezilla image folder" : "Make the image", "go", primary: true), StartCount);
+            focusMe = Put(row, Button(IsConvert ? "Convert" : goingOn ? "Go on with the image" : t.ImageFormat is "zst" or "lz4" or "aff4" || EffigiEwf.Is(t.ImageFormat) ? "Make the " + EffigiTools.Word(t.ImageFormat) : t.ImageFormat == "clonezilla" ? "Make the Clonezilla image folder" : "Make the image", "go", primary: true), StartCount);
             Put(row, Button("Back", "back"), ToPick);
             return c;
         }

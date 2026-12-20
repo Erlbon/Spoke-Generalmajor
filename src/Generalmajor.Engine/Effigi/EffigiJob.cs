@@ -109,7 +109,7 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
         }
     }
 
-    internal static string MissingRoot(string what) =>
+    public static string MissingRoot(string what) =>
         Pc.IsPe ? $"The IanitorPE stick was not found. The {what} saves its progress and logs on the stick, so it cannot start without it. Plug the stick in and press Look again."
         : $"No folder was set for Effigi's progress and logs, so the {what} cannot start.";
 

@@ -273,7 +273,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         ShowAll();
     }
 
-    private const string Endings = "*.vhdx;*.vhd;*.img;*.qcow2;*.vmdk;*.vdi;*.hdd;*.hds;*.dmg;*.e01;*.ex01;*.gz;*.xz;*.zst;*.qed;*.qcow;*.bochs;*.cloop;*.raw;*.dd;*.bin;*.iso";
+    private const string Endings = "*.vhdx;*.vhd;*.img;*.001;*.qcow2;*.vmdk;*.vdi;*.hdd;*.hds;*.dmg;*.ova;*.simg;*.e01;*.ex01;*.aff4;*.gz;*.xz;*.zst;*.lz4;*.bz2;*.qed;*.qcow;*.bochs;*.cloop;*.raw;*.dd;*.bin;*.iso";
 
     private void PickOtherImage()
     {
@@ -593,11 +593,11 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             }
             y += 34;
         }
-        if (toFormat is "zst" or "clonezilla") Choose("Compression:", [("fast", "Fast"), ("normal", "Normal"), ("best", "Smallest (slow)")], level, l => level = l);
-        if (EffigiEwf.Is(toFormat))
+        if (toFormat is "zst" or "lz4" or "clonezilla") Choose("Compression:", [("fast", "Fast"), ("normal", "Normal"), ("best", "Smallest (slow)")], level, l => level = l);
+        if (EffigiEwf.Is(toFormat) || toFormat == "aff4")
         {
             Choose("Compression:", [("none", "None"), ("fast", "Fast"), ("best", "Best")], ewf.Compression, c => ewf = ewf with { Compression = c });
-            Choose("Parts of at most:", EffigiEvidence.Sizes.Select(s => (s.Name, s.Name)), ewf.Part, p => ewf = ewf with { Part = p });
+            if (EffigiEwf.Is(toFormat)) Choose("Parts of at most:", EffigiEvidence.Sizes.Select(s => (s.Name, s.Name)), ewf.Part, p => ewf = ewf with { Part = p });
         }
         if (toFormat == "ex01")
         {
@@ -605,11 +605,12 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             warn.ForeColor = Theme.Warn;
             y = Put(warn).Bottom + 6;
         }
-        var made = toFormat is "clonezilla" or "e01" or "ex01" ? EffigiTools.Word(toFormat) : $".{toFormat} file";
+        var made = toFormat is "clonezilla" or "e01" or "ex01" or "aff4" or "lz4" ? EffigiTools.Word(toFormat) : $".{toFormat} file";
+        var directVhdx = old is not null && EffigiImages.DirectVhdx(old, toFormat);
         var raw = old is null ? 0 : EffigiImages.Need(old, null, "img", v.FileSystem, EveryByte).Bytes;
-        var need = $"Needs {(EffigiImages.Own.Contains(toFormat) ? "about" : "up to")} {Words.Size(Need(v))} on {v.Name} ({Words.Size(v.Free)} free)";
+        var need = $"Needs {(EffigiImages.Own.Contains(toFormat) || directVhdx ? "about" : "up to")} {Words.Size(Need(v))} on {v.Name} ({Words.Size(v.Free)} free)";
         y = Put(Dim(old is null ? "Pick the From disk first: the room the image needs is then shown here."
-            : !EffigiImages.Own.Contains(toFormat) ? need + (IsConvert ? $": the {made} itself. It usually takes less." : $": the raw working copy ({Words.Size(raw)}) and the {made} made from it. The working copy is deleted once the {made} is checked.")
+            : !EffigiImages.Own.Contains(toFormat) && !directVhdx ? need + (IsConvert ? $": the {made} itself. It usually takes less." : $": the raw working copy ({Words.Size(raw)}) and the {made} made from it. The working copy is deleted once the {made} is checked.")
             : IsConvert ? need + "." : need + ". The copy checks it again once it has read what is used.", width - 8, new(4, y))).Bottom;
         return y + 8;
     }
@@ -628,9 +629,9 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         var request = new EffigiRequest
         {
             Old = old, New = to.IsImageTarget ? null : to, NewImage = to.IsImageTarget ? to.ImageFile : "", Root = Root, EveryByte = EveryByte, Fresh = fresh, Verify = EveryByte && verify,
-            Notes = EveryByte || EffigiEwf.Is(to.ImageFormat) ? notes : "", Ewf = ewf, Volumes = Volumes, Level = level, Esxi = toSpecial == "esxi",
+            Notes = EveryByte || EffigiEwf.Is(to.ImageFormat) || to.ImageFormat == "aff4" ? notes : "", Ewf = ewf, Volumes = Volumes, Level = level, Esxi = toSpecial == "esxi",
         };
-        if (EffigiEwf.Is(to.ImageFormat)) SaveExaminer();
+        if (EffigiEwf.Is(to.ImageFormat) || to.ImageFormat == "aff4") SaveExaminer();
         (stop, job) = (new(), new(storage, request));
         (status, note, domain, copied, unread) = (new(), "", [], [], []);
         (jobStart, lastWord, mapRead, fresh, step) = (DateTime.Now, DateTime.Now, DateTime.MinValue, false, "copying");
