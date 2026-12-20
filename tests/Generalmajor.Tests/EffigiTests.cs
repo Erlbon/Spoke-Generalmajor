@@ -763,7 +763,7 @@ public sealed partial class EffigiTests : IDisposable
         string Why(string name, IReadOnlyList<EffigiVolume> v, long need = 0) => string.Join(' ', EffigiImages.TargetWhy(old, name.Length > 0 ? Path.Combine(dir, name) : "", v, need));
         Assert.Equal("", Why("x.img", Volume(dir)));
         Assert.Equal("Type where the image file goes.", Why("", Volume(dir)));
-        Assert.Equal("The file name must end in .vhdx, .vhd, .img, .qcow2, .vmdk, .vdi, .hdd, .E01, .Ex01, .zst or .clonezilla.", Why("x.dd", Volume(dir)));
+        Assert.Equal("The file name must end in .vhdx, .vhd, .img, .qcow2, .vmdk, .vdi, .hdd, .E01, .Ex01, .aff4, .zst, .lz4 or .clonezilla.", Why("x.dd", Volume(dir)));
         Assert.Equal("Effigi cannot use this kind of image yet: that needs qemu-img.exe.", Why("x.vhdx", Volume(dir)));
         Assert.Equal("This folder is not on a volume Effigi can see. Pick one of the volumes.", Why("x.img", []));
         Assert.Equal("This volume is on the From disk.", Why("x.img", Volume(dir, disks: 1)));
@@ -1156,5 +1156,131 @@ public sealed partial class EffigiTests : IDisposable
 
         var multi = MakeOva("multi.ova", ("d1.vmdk", kdmv), ("d2.vmdk", kdmv));
         Assert.Contains("more than one disk", EffigiOva.Inspect(multi).Why);
+    }
+
+    [Fact]
+    public void Lz4_and_bzip2_compressed_raw_images_round_trip_and_convert()
+    {
+        var raw = GptDisk();
+        var srcImg = Write("src.img", raw);
+        var src = EffigiImages.Source(srcImg).Disk!;
+        var vols = new[] { new EffigiVolume("T", dir, "Test", "NTFS", 1L << 32, 1L << 32, [], false, false) };
+
+        // .img -> .img.lz4 -> .img
+        var lz4 = Path.Combine(dir, "out.img.lz4");
+        var toLz4 = new EffigiJob(Storage(), new() { Old = src, NewImage = lz4, Root = Path.Combine(dir, "c1"), Volumes = () => vols });
+        Assert.StartsWith("done: ", Run(toLz4));
+        Assert.Equal(raw.Length, EffigiTools.PackedSize(lz4, "lz4"));
+        var (dLz4, whyLz4) = EffigiImages.Source(lz4);
+        Assert.Equal("", whyLz4);
+        Assert.Equal(("lz4", raw.Length, "GPT", 4), (dLz4!.ImageFormat, dLz4.Size, dLz4.Style, dLz4.Parts.Count));
+        var backLz4 = Path.Combine(dir, "back-lz4.img");
+        Assert.StartsWith("done: ", Run(new EffigiJob(Storage(), new() { Old = dLz4, NewImage = backLz4, Root = Path.Combine(dir, "c2"), Volumes = () => vols })));
+        Same(raw, File.ReadAllBytes(backLz4));
+
+        // .img.bz2 -> .img
+        var bz2 = Path.Combine(dir, "disk.img.bz2");
+        using (var fs = File.Create(bz2))
+        using (var bzs = new ICSharpCode.SharpZipLib.BZip2.BZip2OutputStream(fs)) bzs.Write(raw);
+        var (dBz2, whyBz2) = EffigiImages.Source(bz2);
+        Assert.Equal("", whyBz2);
+        Assert.Equal(("bz2", raw.Length, "GPT", 4), (dBz2!.ImageFormat, dBz2.Size, dBz2.Style, dBz2.Parts.Count));
+        var backBz2 = Path.Combine(dir, "back-bz2.img");
+        Assert.StartsWith("done: ", Run(new EffigiJob(Storage(), new() { Old = dBz2, NewImage = backBz2, Root = Path.Combine(dir, "c3"), Volumes = () => vols })));
+        Same(raw, File.ReadAllBytes(backBz2));
+    }
+
+    [Fact]
+    public void Android_sparse_image_is_inspected_and_converted()
+    {
+        const int bs = 4096;
+        // 4 blocks (16 KiB): block 0 RAW (0x11), block 1 FILL (0xAABBCCDD), block 2 DONT_CARE (zeros), block 3 FILL (zeros) + CRC32 chunk.
+        var expected = new byte[4 * bs];
+        expected.AsSpan(0, bs).Fill(0x11);
+        for (var i = bs; i < 2 * bs; i += 4) new byte[] { 0xAA, 0xBB, 0xCC, 0xDD }.CopyTo(expected, i);
+
+        var simg = Path.Combine(dir, "system.simg");
+        using (var fs = File.Create(simg))
+        {
+            var hdr = new byte[28];
+            BitConverter.GetBytes(EffigiSimg.Magic).CopyTo(hdr, 0);
+            BitConverter.GetBytes((ushort)1).CopyTo(hdr, 4);
+            BitConverter.GetBytes((ushort)28).CopyTo(hdr, 8);
+            BitConverter.GetBytes((ushort)12).CopyTo(hdr, 10);
+            BitConverter.GetBytes((uint)bs).CopyTo(hdr, 12);
+            BitConverter.GetBytes(4u).CopyTo(hdr, 16);
+            BitConverter.GetBytes(5u).CopyTo(hdr, 20);
+            fs.Write(hdr);
+
+            void Chunk(ushort type, uint blocks, byte[] payload)
+            {
+                var c = new byte[12];
+                BitConverter.GetBytes(type).CopyTo(c, 0);
+                BitConverter.GetBytes(blocks).CopyTo(c, 4);
+                BitConverter.GetBytes((uint)(12 + payload.Length)).CopyTo(c, 8);
+                fs.Write(c);
+                if (payload.Length > 0) fs.Write(payload);
+            }
+            Chunk(0xCAC1, 1, expected[..bs]);
+            Chunk(0xCAC2, 1, [0xAA, 0xBB, 0xCC, 0xDD]);
+            Chunk(0xCAC3, 1, []);
+            Chunk(0xCAC2, 1, [0, 0, 0, 0]);
+            Chunk(0xCAC4, 0, [0, 0, 0, 0]);
+        }
+
+        var (d, why) = EffigiImages.Source(simg);
+        Assert.Equal("", why);
+        Assert.Equal(("simg", expected.Length), (d!.ImageFormat, d.Size));
+        var outImg = Path.Combine(dir, "from-simg.img");
+        var vols = new[] { new EffigiVolume("T", dir, "Test", "NTFS", 1L << 32, 1L << 32, [], false, false) };
+        Assert.StartsWith("done: ", Run(new EffigiJob(Storage(), new() { Old = d, NewImage = outImg, Root = Path.Combine(dir, "cs"), Volumes = () => vols })));
+        Same(expected, File.ReadAllBytes(outImg));
+    }
+
+    [Fact]
+    public void Aff4_forensic_image_round_trips_verifies_hashes_and_detects_tampering()
+    {
+        var raw = GptDisk();
+        var src = EffigiImages.Source(Write("aff4-src.img", raw)).Disk!;
+        var vols = new[] { new EffigiVolume("T", dir, "Test", "NTFS", 1L << 32, 1L << 32, [], false, false) };
+        var aff4 = Path.Combine(dir, "evidence.aff4");
+
+        var make = new EffigiJob(Storage(), new()
+        {
+            Old = src, NewImage = aff4, Root = Path.Combine(dir, "ca1"), Volumes = () => vols,
+            Ewf = new() { Compression = "fast", Case = "CASE-42", Evidence = "EV-1", Examiner = "Tester", Description = "Test disk" },
+            Notes = "Unit test acquisition",
+        });
+        Assert.StartsWith("done: ", Run(make));
+
+        var (info, why) = EffigiAff4.Inspect(aff4);
+        Assert.Equal("", why);
+        Assert.NotNull(info);
+        Assert.Equal(raw.Length, info!.Size);
+        Assert.Equal(System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw)), info.Sha256);
+        Assert.Equal(System.Convert.ToHexString(System.Security.Cryptography.SHA512.HashData(raw)), info.Sha512);
+
+        var (d, srcWhy) = EffigiImages.Source(aff4);
+        Assert.Equal("", srcWhy);
+        Assert.Equal(("aff4", raw.Length, "GPT", 4), (d!.ImageFormat, d.Size, d.Style, d.Parts.Count));
+
+        var back = Path.Combine(dir, "from-aff4.img");
+        Assert.StartsWith("done: ", Run(new EffigiJob(Storage(), new() { Old = d, NewImage = back, Root = Path.Combine(dir, "ca2"), Volumes = () => vols })));
+        Same(raw, File.ReadAllBytes(back));
+
+        // Corrupt the stored SHA-256 in information.turtle and verify EffigiAff4.Verify catches it.
+        var tampered = Path.Combine(dir, "tampered.aff4");
+        File.Copy(aff4, tampered);
+        using (var zip = System.IO.Compression.ZipFile.Open(tampered, System.IO.Compression.ZipArchiveMode.Update))
+        {
+            var e = zip.GetEntry("information.turtle")!;
+            string txt;
+            using (var r = new StreamReader(e.Open())) txt = r.ReadToEnd();
+            txt = txt.Replace(info.Sha256.ToLowerInvariant(), new string('0', 64), StringComparison.Ordinal);
+            e.Delete();
+            using var w = new StreamWriter(zip.CreateEntry("information.turtle").Open());
+            w.Write(txt);
+        }
+        Assert.Throws<IOException>(() => EffigiAff4.Verify(tampered, _ => { }, default));
     }
 }

@@ -1,9 +1,13 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using ICSharpCode.SharpZipLib.BZip2;
+using K4os.Compression.LZ4;
+using K4os.Compression.LZ4.Streams;
 
 namespace Generalmajor.Engine;
 
@@ -25,10 +29,10 @@ public static partial class EffigiTools
 
     public static bool IsQemu(string format) => names.ContainsKey(format);
 
-    public static bool IsPacked(string format) => format is "gz" or "xz" or "zst";
+    public static bool IsPacked(string format) => format is "gz" or "xz" or "zst" or "lz4" or "bz2";
 
     /// <summary>The image's kind in words, for the messages.</summary>
-    public static string Word(string format) => format switch { "gz" => "gzip file", "zst" => "zstd file", "001" => "split raw image", "ova" => "OVA archive", "e01" => "E01", "ex01" => "Ex01", "vpc" => "vhd file", "clonezilla" => "Clonezilla image", _ => format + " file" };
+    public static string Word(string format) => format switch { "gz" => "gzip file", "zst" => "zstd file", "lz4" => "lz4 file", "bz2" => "bzip2 file", "001" => "split raw image", "ova" => "OVA archive", "simg" => "Android sparse image", "aff4" => "AFF4 file", "e01" => "E01", "ex01" => "Ex01", "vpc" => "vhd file", "clonezilla" => "Clonezilla image", _ => format + " file" };
 
     /// <summary>zstd's own number for a level.</summary>
     internal static int Level(string level) => level switch { "fast" => 1, "best" => 19, _ => 3 };
@@ -229,6 +233,18 @@ public static partial class EffigiTools
             try { read(inside); } catch (InvalidDataException e) { throw new IOException(e.Message, e); }
             return;
         }
+        if (format == "lz4")
+        {
+            using var inside = LZ4Stream.Decode(file, leaveOpen: true);
+            try { read(inside); } catch (Exception e) when (e is InvalidDataException or InvalidOperationException) { throw new IOException(e.Message, e); }
+            return;
+        }
+        if (format == "bz2")
+        {
+            using var inside = new BZip2InputStream(file) { IsStreamOwner = false };
+            try { read(inside); } catch (Exception e) when (e is BZip2Exception or InvalidDataException) { throw new IOException(e.Message, e); }
+            return;
+        }
         var all = true;
         string[] args = format == "xz" ? ["-d", "-c", "-q"] : ["-d", "-c", "-q", "--long=31"];
         var (code, said) = Run(format == "xz" ? Xz : Zstd, args, s => all = read(s), stop, file.CopyTo);
@@ -253,6 +269,13 @@ public static partial class EffigiTools
         path = Plain(path);
         if (format == "xz") return Text(Xz, "--robot", "--list", "--", path).Split('\n').Select(l => l.Split('\t')).FirstOrDefault(f => f[0] == "totals") is { Length: > 4 } t && long.TryParse(t[4], out var x) ? x : 0;
         if (format == "zst") return ZstdSize().Match(Text(Zstd, "-lv", "--", path)) is { Success: true } m ? long.Parse(m.Groups[1].ValueSpan, CultureInfo.InvariantCulture) : 0;
+        if (format == "bz2") return 0;
+        if (format == "lz4")
+        {
+            using var ls = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var h = new byte[14];
+            return ls.ReadAtLeast(h, 14, false) == 14 && (h[4] & 0x08) != 0 ? BinaryPrimitives.ReadInt64LittleEndian(h.AsSpan(6)) : 0;
+        }
         using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         var b = new byte[4];
         if (s.Length < 22) return 0;
@@ -282,5 +305,18 @@ public static partial class EffigiTools
     {
         var (code, said) = Run(Zstd, ["-q", "-f", "-T0", "-" + level, .. size > 0 ? new[] { "--stream-size=" + size } : [], "-o", Plain(to)], s => { s.CopyTo(Stream.Null); return true; }, stop, write);
         if (code != 0) throw new IOException(said);
+    }
+
+    /// <summary>Packs what "write" gives into a standard LZ4 frame (.img.lz4) with content size and XXH32 checksum.</summary>
+    internal static void PackLz4(Action<Stream> write, long size, string to, string level, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        var settings = new LZ4EncoderSettings
+        {
+            CompressionLevel = level == "best" ? LZ4Level.L09_HC : level == "fast" ? LZ4Level.L00_FAST : LZ4Level.L03_HC,
+        };
+        using var fs = new FileStream(Plain(to), FileMode.Create, FileAccess.Write, FileShare.None);
+        using var lz4 = LZ4Stream.Encode(fs, settings, leaveOpen: false);
+        write(lz4);
     }
 }

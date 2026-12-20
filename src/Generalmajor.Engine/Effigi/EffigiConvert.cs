@@ -61,6 +61,8 @@ public sealed partial class EffigiJob
                 else if (EffigiEwf.Is(format)) Log("  MD5 of what was in it: " + EffigiEwf.Unpack(file, at, Percent, stop) + (EffigiEwf.Read(file).Inside is { Md5.Length: > 0 } ? ", as stored inside it" : "; none is stored inside it"));
                 else if (format == "001") UnpackSplit(at, stop);
                 else if (format == "ova") UnpackOva(file, at, stop);
+                else if (format == "simg") { using var raw = Sparse(at); EffigiSimg.Unpack(file, raw, Bytes, stop); }
+                else if (format == "aff4") { using var raw = Sparse(at); var (s256, _) = EffigiAff4.Unpack(file, raw, Bytes, stop); Log("  AFF4 SHA-256 verified: " + s256); }
                 else UnpackRaw(file, format, at, stop);
                 if (new FileInfo(at).Length is var n && n != old.Size) throw new IOException($"{n} bytes were in it, not {old.Size}");
                 File.WriteAllText(at + ".ok", mark);
@@ -230,7 +232,7 @@ public sealed partial class EffigiJob
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            steps = to.ImageFormat switch { "zst" => MakeZstd(from, stop), "clonezilla" => MakeClonezilla(from, stop), "e01" or "ex01" => MakeEwf(from, stop), _ => MakeQemu(from, copy, stop) };
+            steps = to.ImageFormat switch { "zst" => MakeZstd(from, stop), "lz4" => MakeLz4(from, stop), "aff4" => MakeAff4(from, stop), "clonezilla" => MakeClonezilla(from, stop), "e01" or "ex01" => MakeEwf(from, stop), _ => MakeQemu(from, copy, stop) };
         }
         catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException)
         {
@@ -335,6 +337,48 @@ public sealed partial class EffigiJob
               Checked:        read back whole: the zstd file unpacks to the same bytes as went in; zstd's own checksum passed.
 
             """);
+    }
+
+    private List<EffigiStep> MakeLz4(EffigiDisk from, CancellationToken stop)
+    {
+        var (file, name) = (to.ImageFile, Path.GetFileName(to.ImageFile));
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Doing("Packing into lz4", name);
+        using (var m = Open(from, false))
+            EffigiTools.PackLz4(s => ReadAll(m, stop, (b, n) =>
+            {
+                hash.AppendData(b, 0, n);
+                s.Write(b, 0, n);
+            }), from.Size, file, ask.Level, stop);
+        var went = System.Convert.ToHexString(hash.GetHashAndReset());
+        if (sha.Length > 0 && sha != went) throw Wrong("Checked the lz4 file", $"SHA-256 {went} went in, but the copy's own hash is {sha}");
+        Doing("Checking the lz4 file", name);
+        long size = 0;
+        EffigiTools.Unpack(file, "lz4", s => Pieces(s, stop, (b, n) =>
+        {
+            hash.AppendData(b, 0, n);
+            size += n;
+        }), stop);
+        var back = System.Convert.ToHexString(hash.GetHashAndReset());
+        if (size != from.Size || back != went) throw Wrong("Checked the lz4 file", $"it unpacks to {size} bytes with SHA-256 {back}, but {from.Size} bytes with {went} went in");
+        var bytes = new FileInfo(file).Length;
+        return [new("Packed into lz4", true, $"{Words.Size(bytes)}, level {ask.Level}"), new("Checked the lz4 file", true, $"read back whole: it unpacks to {size} bytes with SHA-256 {back}, the same as what went in")];
+    }
+
+    private List<EffigiStep> MakeAff4(EffigiDisk from, CancellationToken stop)
+    {
+        var (file, name) = (to.ImageFile, Path.GetFileName(to.ImageFile));
+        Doing("Packing into AFF4", name);
+        (string Sha256, string Sha512) went;
+        using (var m = Open(from, false))
+            went = EffigiAff4.Write(m, from.Size, old.Sector, file, ask.Ewf.Compression, ask.Ewf, ask.Notes, Bytes, stop);
+        if (sha.Length > 0 && sha != went.Sha256) throw Wrong("Packed into AFF4", $"SHA-256 {went.Sha256} went in, but the copy's own hash is {sha}");
+        Doing("Checking the AFF4 file", name);
+        (string Sha256, string Sha512) back;
+        try { back = EffigiAff4.Verify(file, Bytes, stop); } catch (IOException e) { throw Wrong("Checked the AFF4 file", "reading it back failed: " + e.Message); }
+        if (back.Sha256 != went.Sha256 || back.Sha512 != went.Sha512) throw Wrong("Checked the AFF4 file", $"it holds SHA-256 {back.Sha256}, but {went.Sha256} went in");
+        var bytes = new FileInfo(file).Length;
+        return [new("Packed into AFF4", true, $"{Words.Size(bytes)}, compression {ask.Ewf.Compression}"), new("Checked the AFF4 file", true, $"read back whole: SHA-256 {back.Sha256} and SHA-512 verified")];
     }
 
     private List<EffigiStep> MakeEwf(EffigiDisk from, CancellationToken stop)
