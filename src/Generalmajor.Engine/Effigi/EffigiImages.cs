@@ -23,6 +23,12 @@ public static partial class EffigiImages
     /// <summary>What a copy reads and writes as it is. Every other kind goes by way of a raw working file.</summary>
     public static readonly IReadOnlyList<string> Own = ["vhd", "img"];
 
+    /// <summary>Formats Effigi can read directly without unpacking into a working file first.</summary>
+    internal static bool DirectRead(string format) => Own.Contains(format) || format == "001";
+
+    /// <summary>True when writing a real physical disk directly into a native dynamic VHDX via VirtDisk.dll (no raw working file, supports 4Kn).</summary>
+    internal static bool DirectVhdx(EffigiDisk old, string format) => format == "vhdx" && EffigiVhdx.CanUseDirect && !old.IsFile;
+
     /// <summary>The end of the name of the raw working copy that an image of another kind is made from.</summary>
     public const string Working = ".effigi-working.img";
 
@@ -36,16 +42,18 @@ public static partial class EffigiImages
     public static string FormatOf(string path) => Ending(path) switch
     {
         "hds" => "hdd",
+        "001" => "001",
+        "ova" => "ova",
         var e when raw.Contains(e) => "img",
-        var e when Made.Contains(e) || foreign.Contains(e) || e is "gz" or "xz" or "mrimgx" or "mrbakx" => e,
+        var e when Made.Contains(e) || foreign.Contains(e) || e is "gz" or "xz" => e,
         _ => "",
     };
 
     public static string Text(string format) => format switch
     {
-        "vhdx" => "VHDX: Windows and Hyper-V", "vpc" => "VHD: a growing one", "vhd" => "VHD: old Hyper-V, Azure", "img" => ".img: raw, for Linux tools", "qcow2" => "qcow2: QEMU, KVM, Proxmox", "vmdk" => "vmdk: VMware", "vdi" => "vdi: VirtualBox",
+        "vhdx" => "VHDX: Windows and Hyper-V", "vpc" => "VHD: a growing one", "vhd" => "VHD: old Hyper-V, Azure", "img" => ".img: raw, for Linux tools", "001" => "split raw (.001, .002, ...)", "ova" => "OVA: VM appliance (.ova, reads the .vmdk inside)", "qcow2" => "qcow2: QEMU, KVM, Proxmox", "vmdk" => "vmdk: VMware", "vdi" => "vdi: VirtualBox",
         "e01" => "E01: evidence file (EnCase, FTK, Autopsy)", "ex01" => "Ex01: EnCase 7 (experimental)", "hdd" => "Parallels .hdd", "dmg" => "dmg: Apple disk image (experimental support)", "qed" => "QED: old QEMU (experimental support)",
-        "qcow" => "qcow v1: old QEMU (experimental support)", "bochs" => "bochs: Bochs emulator (experimental support)", "mrimgx" => "Macrium Reflect X image (experimental support)", "mrbakx" => "Macrium File and Folder backup",
+        "qcow" => "qcow v1: old QEMU (experimental support)", "bochs" => "bochs: Bochs emulator (experimental support)",
         "cloop" => "cloop: compressed Linux image (experimental support)", "clonezilla" => "Clonezilla image folder (experimental support)", "gz" => "gzip: compressed raw image (.img.gz)", "xz" => "xz: compressed raw image (.img.xz)",
         "zst" => "zstd: compressed raw image (.img.zst)", _ => "",
     };
@@ -54,15 +62,14 @@ public static partial class EffigiImages
     public static string Needs(string format)
     {
         if (EffigiEwf.Is(format)) return EffigiEwf.Missing;
-        if (format is "mrimgx" or "mrbakx") return "img_to_vhdx.exe";
-        var program = format switch { "vhd" or "img" or "gz" => "", "zst" or "clonezilla" => EffigiTools.Zstd, "xz" => EffigiTools.Xz, _ => EffigiTools.QemuImg };
+        var program = format switch { "vhd" or "img" or "001" or "gz" => "", "zst" or "clonezilla" => EffigiTools.Zstd, "xz" => EffigiTools.Xz, _ => EffigiTools.QemuImg };
         return program.Length == 0 || File.Exists(program) ? "" : Path.GetFileName(program);
     }
 
     /// <summary>The same as a sentence.</summary>
     public static string Missing(string format)
     {
-        var kind = format switch { "e01" or "ex01" => "E01 files", "zst" or "xz" => $".{format} files", "clonezilla" => "Clonezilla images", "mrimgx" or "mrbakx" => "Macrium images", _ => "this kind of image" };
+        var kind = format switch { "e01" or "ex01" => "E01 files", "zst" or "xz" => $".{format} files", "clonezilla" => "Clonezilla images", _ => "this kind of image" };
         return Needs(format) is { Length: > 0 } program ? $"Effigi cannot use {kind} yet: that needs {program}." : "";
     }
 
@@ -70,9 +77,36 @@ public static partial class EffigiImages
     {
         ["gho"] = ("a Symantec / Norton Ghost image", "Ghost"), ["ghs"] = ("a Symantec / Norton Ghost image (a later part of a split image)", "Ghost"), ["v2i"] = ("a Symantec / Norton Ghost image (.v2i)", "Ghost"),
         ["sv2i"] = ("a Symantec / Norton Ghost image (.sv2i, a later part)", "Ghost"), ["tib"] = ("an Acronis True Image backup", "Acronis"), ["tibx"] = ("an Acronis True Image backup (the newer .tibx format)", "Acronis"),
-        ["mrimg"] = ("a Macrium Reflect image (the older .mrimg format)", "Macrium Reflect"), ["vbk"] = ("a Veeam backup file", "Veeam"), ["vib"] = ("a Veeam incremental backup file", "Veeam"), ["adi"] = ("an AOMEI Backupper image", "AOMEI Backupper"),
+        ["mrimg"] = ("a Macrium Reflect image (the older .mrimg format)", "Macrium Reflect"), ["mrimgx"] = ("a Macrium Reflect X image", "Macrium Reflect"), ["mrbakx"] = ("a Macrium File and Folder backup", "Macrium Reflect"),
+        ["vbk"] = ("a Veeam backup file", "Veeam"), ["vib"] = ("a Veeam incremental backup file", "Veeam"), ["adi"] = ("an AOMEI Backupper image", "AOMEI Backupper"),
         ["pbd"] = ("an EaseUS Todo Backup image", "EaseUS Todo Backup"), ["pfi"] = ("a Paragon backup image", "Paragon"), ["sna"] = ("a Drive Snapshot image", "Drive Snapshot"), ["spf"] = ("a StorageCraft ShadowProtect image", "ShadowProtect"), ["spi"] = ("a StorageCraft ShadowProtect image", "ShadowProtect"),
     };
+
+    private static string ClosedMessage(string ext, (string What, string Program) c) =>
+        $"This is {c.What} (.{ext}). Only {c.Program} itself can open it, so Effigi cannot read it. The way out: on a computer with {c.Program}, restore the image to a disk (or export it as a virtual disk, VHD or VHDX, if {c.Program} offers that). Then copy that disk, or give Effigi the exported file.";
+
+    private static int SplitPartNumber(string path) =>
+        Ending(path) is { Length: >= 3 } e && e.All(char.IsAsciiDigit) && int.TryParse(e, out var n) && n >= 1 ? n : 0;
+
+    /// <summary>The ordered parts of a split raw image (.001, .002, ...) in the same folder, checking for gaps.</summary>
+    internal static (IReadOnlyList<string>? Parts, string Why) SplitParts(string first)
+    {
+        var full = Path.GetFullPath(first);
+        var dir = Path.GetDirectoryName(full)!;
+        var stem = Path.GetFileNameWithoutExtension(full);
+        var found = new List<(int Number, string Path)>();
+        foreach (var f in Directory.GetFiles(dir))
+        {
+            if (!Path.GetFileNameWithoutExtension(f).Equals(stem, StringComparison.OrdinalIgnoreCase)) continue;
+            var n = SplitPartNumber(f);
+            if (n > 0) found.Add((n, f));
+        }
+        found.Sort((a, b) => a.Number.CompareTo(b.Number));
+        if (found.Count == 0 || found[0].Number != 1) return (null, "The first part (.001) of this split raw image is missing.");
+        for (var i = 0; i < found.Count; i++)
+            if (found[i].Number != i + 1) return (null, $"A part of this split raw image is missing ({stem}.{i + 1:D3}): all its parts must sit in the same folder.");
+        return (found.Select(x => x.Path).ToList(), "");
+    }
 
     // ---- the fixed VHD: the disk's bytes, then one sector that says so
 
@@ -165,23 +199,41 @@ public static partial class EffigiImages
             var real = Inside(path);
             if (real == "encrypted") return No("This Apple disk image is encrypted. Effigi cannot read it: open it on a Mac (or decrypt it) first.");
             if (real == "l01") return No("This is a logical evidence file (L01): it holds files, not a disk, so Effigi cannot use it.");
+            if (real == "mrimgx") return No(ClosedMessage(Ending(path) is { Length: > 0 } ext ? ext : "mrimgx", closed["mrimgx"]));
             if (real.Length == 0 && format.Length == 0)
-                return No(closed.TryGetValue(Ending(path), out var c) ? $"This is {c.What} (.{Ending(path)}). Only {c.Program} itself can open it, so Effigi cannot read it. The way out: on a computer with {c.Program}, restore the image to a disk (or export it as a virtual disk, VHD or VHDX, if {c.Program} offers that). Then copy that disk, or give Effigi the exported file."
-                    : "Effigi reads .vhdx, .vhd, .img, .qcow2, .vmdk, .vdi, .hdd, .dmg, .E01 and .Ex01 files, compressed raw images (.img.gz, .img.xz, .img.zst), as experimental support .qed, .qcow, bochs and cloop images, and raw images ending in .raw, .dd, .bin or .iso. This is not one of them.");
+            {
+                if (SplitPartNumber(path) > 1) return No($"This is a later part of a split raw image (.{Ending(path)}). Pick the first part (.001) instead.");
+                return No(closed.TryGetValue(Ending(path), out var c) ? ClosedMessage(Ending(path), c)
+                    : "Effigi reads .vhdx, .vhd, .img, .qcow2, .vmdk, .vdi, .hdd, .dmg, .E01 and .Ex01 files, split raw images (.001, .002, ...), compressed raw images (.img.gz, .img.xz, .img.zst), as experimental support .qed, .qcow, bochs and cloop images, and raw images ending in .raw, .dd, .bin or .iso. This is not one of them.");
+            }
             if (real.Length > 0 && real != format)
             {
                 if (Missing(real) is { Length: > 0 } no) return No($"This file ends in .{Ending(path)} but its bytes are those of another kind ({Text(real)}). {no}");
                 format = real;
             }
             else if (real.Length == 0 && EffigiEwf.Is(format) && EffigiEwf.Missing.Length == 0) return No($"This file ends in .{End(format)} but does not start as an E01 (Expert Witness) file. Effigi cannot use it.");
-            else if (real.Length == 0 && !Own.Contains(format)) return No(Missing(format) is { Length: > 0 } no ? no : $"This file ends in .{Ending(path)} but its bytes are not those of that kind ({Text(format)}). Effigi cannot use it.");
+            else if (real.Length == 0 && !DirectRead(format)) return No(Missing(format) is { Length: > 0 } no ? no : $"This file ends in .{Ending(path)} but its bytes are not those of that kind ({Text(format)}). Effigi cannot use it.");
             if (Missing(format) is { Length: > 0 } missing) return No(missing);
             var (size, why) = format == "vhd" ? VhdSize(path) : (f.Length, "");
             if (size < 0) (format, size) = ("vpc", f.Length);
             if (why.Length > 0) return No(why);
             if (Missing(format) is { Length: > 0 } growing) return No("This is a growing .vhd file, not a fixed one. " + growing);
             var length = f.Length;
-            if (EffigiTools.IsQemu(format))
+            if (format == "001")
+            {
+                var (parts, splitWhy) = SplitParts(path);
+                if (parts is null) return No(splitWhy);
+                (size, length) = (parts.Sum(p => new FileInfo(p).Length), parts.Sum(p => new FileInfo(p).Length));
+                if (size < 512) return No("The image is empty.");
+                if (size % 512 != 0) return No("This image does not end on a whole sector, so Effigi cannot use it: it may be cut short.");
+            }
+            else if (format == "ova")
+            {
+                var (ova, ovaWhy) = EffigiOva.Inspect(path);
+                if (ova is null) return No(ovaWhy);
+                size = ova.DiskSize;
+            }
+            else if (EffigiTools.IsQemu(format))
             {
                 (why, var parts) = Others(path, format);
                 if (why.Length > 0) return No(why);
@@ -206,7 +258,7 @@ public static partial class EffigiImages
             else if (size < 512) return No("The image is empty.");
             else if (size % 512 != 0) return No("This image does not end on a whole sector, so Effigi cannot use it: it may be cut short.");
             var found = (true, format, size, length, "");
-            return Own.Contains(format) ? found : known[key] = found;
+            return DirectRead(format) ? found : known[key] = found;
         }
         catch (EffigiException e) { return No(e.Message); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or System.ComponentModel.Win32Exception) { return No($"The file cannot be read: {e.Message.TrimEnd('.')}."); }
@@ -232,6 +284,7 @@ public static partial class EffigiImages
         // One of Macrium's starts as a zstd file does.
         if (end.AsSpan(500).SequenceEqual("MACRIUM_FILE"u8)) return "mrimgx";
         if (end.AsSpan().StartsWith("koly"u8)) return Is("encrcdsa"u8) ? "encrypted" : "dmg";
+        if (Ending(path) == "ova" && b.AsSpan(257, 5).SequenceEqual("ustar"u8)) return "ova";
         return b switch
         {
             [0x1F, 0x8B, 0x08, ..] => "gz", [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0, ..] => "xz", [0x28, 0xB5, 0x2F, 0xFD, ..] => "zst", [0x45, 0x56, 0x46, 0x09, 0x0D, 0x0A, 0xFF, 0, ..] => "e01", [0x45, 0x56, 0x46, 0x32, 0x0D, 0x0A, 0x81, 0, ..] => "ex01",
@@ -277,15 +330,29 @@ public static partial class EffigiImages
         var d = new EffigiDisk
         {
             Disk = new() { Number = -2, Name = Bare(path), Size = i.DiskSize, SectorSize = EffigiEwf.Is(i.Format) ? EffigiEwf.Read(path).Inside?.Sector ?? 512 : 512, BusType = "File", UniqueId = "IMAGE-" + path },
-            Target = path, IsFile = true, ImageFile = path, ImageFormat = i.Format, WholeOnly = i.Format is not ("vhd" or "vpc" or "vhdx"),
+            Target = path, IsFile = true, ImageFile = path, ImageFormat = i.Format, WholeOnly = i.Format is not ("vhd" or "vpc" or "vhdx" or "img" or "001"),
         };
-        d = Own.Contains(i.Format) ? d.WithTable() : WithTable(d);
+        d = DirectRead(i.Format) ? d.WithTable() : WithTable(d);
         return (d with { Disk = d.Disk with { Style = d.Style } }, "");
     }
 
     /// <summary>The partition table of an image that must be unpacked first: its first MiB is, into a file of its own.</summary>
     private static EffigiDisk WithTable(EffigiDisk d)
     {
+        if (d.ImageFormat == "ova")
+        {
+            if (new FileInfo(d.Target).Length > 64 << 20) return d with { TableNote = "Partition table is read when the OVA is unpacked." };
+            var tmpVmdk = Path.Combine(Path.GetTempPath(), $"effigi-ova-{Guid.NewGuid():N}.vmdk");
+            try
+            {
+                var (ova, _) = EffigiOva.Inspect(d.Target);
+                if (ova is null) return d with { TableNote = "The partition table of this disk could not be read." };
+                EffigiOva.ExtractVmdk(d.Target, ova.VmdkName, tmpVmdk, _ => { }, default);
+                return WithTable(d with { Target = tmpVmdk, ImageFormat = "vmdk" }) with { Target = d.Target, ImageFormat = "ova" };
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or EffigiException) { return d with { TableNote = "The partition table of this disk could not be read." }; }
+            finally { try { File.Delete(tmpVmdk); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+        }
         var part = Path.Combine(Path.GetTempPath(), $"effigi-{Guid.NewGuid():N}.raw");
         try
         {
@@ -311,23 +378,28 @@ public static partial class EffigiImages
     private static string Bare(string path)
     {
         var name = Path.GetFileNameWithoutExtension(path);
-        return name.EndsWith(".img", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+        foreach (var e in new[] { ".img", ".raw", ".dd", ".bin" })
+            if (name.EndsWith(e, StringComparison.OrdinalIgnoreCase)) return name[..^e.Length];
+        return name;
     }
 
     /// <summary>The image a copy will make: the From disk's size exactly. One of another kind is made from a raw working copy beside it.</summary>
     public static EffigiDisk Stub(EffigiDisk old, string path)
     {
         path = Path.GetFullPath(path);
+        var format = FormatOf(path);
+        var direct = DirectVhdx(old, format);
         return new()
         {
             Disk = new() { Number = -3, Name = Path.GetFileName(path), Size = old.Size, SectorSize = old.Sector, BusType = "File", UniqueId = "IMAGE-" + path },
-            Target = Own.Contains(FormatOf(path)) ? path : path + Working, IsFile = true, ImageFile = path, ImageFormat = FormatOf(path), IsImageTarget = true,
+            Target = Own.Contains(format) || direct ? path : path + Working, IsFile = true, ImageFile = path, ImageFormat = format, IsImageTarget = true, DirectTarget = direct,
         };
     }
 
     /// <summary>Makes the file, or takes the one a stopped copy left; or says why not.</summary>
     internal static string Create(EffigiDisk stub)
     {
+        if (stub.DirectTarget && stub.ImageFormat == "vhdx") return EffigiVhdx.Create(stub.Target, stub.Size, stub.Sector);
         var length = stub.Size + (stub.ImageFormat == "vhd" ? 512 : 0);
         if (File.Exists(stub.Target)) return new FileInfo(stub.Target).Length == length ? "" : $"A different file is already there: {stub.Target}. Nothing was written.";
         Directory.CreateDirectory(Path.GetDirectoryName(stub.Target)!);
@@ -411,8 +483,8 @@ public static partial class EffigiImages
         if (format == "vhd") return (old.Size + 512, true);
         if (!Own.Contains(format))
         {
-            // The raw working copy, and what is made from it at most. An image file becomes another without one.
-            var raw = old.ImageFile.Length > 0 ? 0 : Need(old, plan, "img", fileSystem, everyByte).Bytes;
+            // The raw working copy, and what is made from it at most. An image file (or direct native VHDX) needs no working copy.
+            var raw = old.ImageFile.Length > 0 || DirectVhdx(old, format) ? 0 : Need(old, plan, "img", fileSystem, everyByte).Bytes;
             return (raw + Room(format, old.Size, loose && EffigiEwf.Is(format) ? old.Size : raw > 0 ? raw : Data(old)), false);
         }
         if (fileSystem != "NTFS") return (old.Size, true);
@@ -460,7 +532,7 @@ public static partial class EffigiImages
         var format = Made.Contains(Ending(path)) ? Ending(path) : "";
         if (format.Length == 0) why.Add("The file name must end in .vhdx, .vhd, .img, .qcow2, .vmdk, .vdi, .hdd, .E01, .Ex01, .zst or .clonezilla.");
         else if (Missing(format) is { Length: > 0 } m) why.Add(m);
-        if ((format == "vhd" || EffigiTools.IsQemu(format)) && old.Sector != 512) why.Add($"A .{format} file holds 512-byte sectors only; the From disk has {old.Sector}-byte sectors.");
+        if ((format == "vhd" || (EffigiTools.IsQemu(format) && !(format == "vhdx" && EffigiVhdx.CanUseDirect))) && old.Sector != 512) why.Add($"A .{format} file holds 512-byte sectors only; the From disk has {old.Sector}-byte sectors.");
         if (format == "vhd" && old.Size > 2040L << 30) why.Add("A .vhd file can be at most 2040 GB.");
         if (format == "clonezilla" && EffigiClonezilla.Why(old) is { Length: > 0 } not) why.Add(not);
         if (VolumeOf(path, volumes) is not { } v) { why.Add("This folder is not on a volume Effigi can see. Pick one of the volumes."); return why; }

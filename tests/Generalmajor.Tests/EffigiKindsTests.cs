@@ -510,4 +510,54 @@ public sealed partial class EffigiTests
         EffigiTools.Folder = Path.Combine(dir, "nothing here");
         Assert.Equal(4L * MiB / 100 * 101 + MiB, EffigiImages.Need(EffigiImages.Source(Write("x.img", SmallDisk())).Disk!, null, "zst", "NTFS", true).Bytes);
     }
+
+    [Fact]
+    public void With_the_programs_streaming_zstd_skips_working_file_for_disk_and_gz_convert()
+    {
+        if (!WithTools()) return;
+        var s = Two();
+        var zst = Path.Combine(dir, "streamed.img.zst");
+        var job = new EffigiJob(s, Ask(s) with { New = null, NewImage = zst, EveryByte = true, StreamZstd = true, Volumes = () => Volume(dir) });
+        Assert.StartsWith("done: ", Run(job));
+        Assert.Contains(job.Steps, x => x.Step == "Packed into zstd" && x.Message.Contains("streamed directly"));
+        Same(Image("old.img"), Inside(zst));
+        NothingLeft();
+
+        // Direct .img.gz -> .img.zst convert streams without unpacking to a working file.
+        var disk = SmallDisk();
+        var gz = Path.Combine(dir, "small.img.gz");
+        using (var fs = File.Create(gz))
+        using (var gzs = new GZipStream(fs, CompressionLevel.Fastest)) gzs.Write(disk);
+        var zst2 = Path.Combine(dir, "from-gz.img.zst");
+        var conv = new EffigiJob(Storage(), From(gz, "from-gz.img.zst"));
+        Assert.StartsWith("done: ", Run(conv));
+        Assert.Contains(conv.Steps, x => x.Step == "Packed into zstd" && x.Message.Contains("streamed directly"));
+        Same(disk, Inside(zst2));
+        NothingLeft();
+    }
+
+    [Fact]
+    public void With_the_programs_an_ova_archive_converts_to_raw_image()
+    {
+        if (!WithTools()) return;
+        var disk = SmallDisk();
+        var raw = Write("ova-src.img", disk);
+        var vmdk = Path.Combine(dir, "ova-src.vmdk");
+        EffigiTools.Convert(EffigiTools.Image(raw, "img", disk.Length), vmdk, "vmdk", _ => { }, default, "subformat=streamOptimized");
+        var ova = Path.Combine(dir, "sample.ova");
+        using (var fs = File.Create(ova))
+        using (var tar = new System.Formats.Tar.TarWriter(fs, System.Formats.Tar.TarEntryFormat.Ustar))
+        {
+            tar.WriteEntry(new System.Formats.Tar.UstarTarEntry(System.Formats.Tar.TarEntryType.RegularFile, "sample.ovf") { DataStream = new MemoryStream("<Envelope/>"u8.ToArray()) });
+            using var vf = File.OpenRead(vmdk);
+            tar.WriteEntry(new System.Formats.Tar.UstarTarEntry(System.Formats.Tar.TarEntryType.RegularFile, "sample-disk1.vmdk") { DataStream = vf });
+        }
+        var (d, why) = EffigiImages.Source(ova);
+        Assert.Equal("", why);
+        Assert.Equal(("ova", disk.Length, "MBR"), (d!.ImageFormat, d.Size, d.Style));
+        var conv = new EffigiJob(Storage(), From(ova, "from-ova.img"));
+        Assert.StartsWith("done: ", Run(conv));
+        Same(disk, File.ReadAllBytes(Path.Combine(dir, "from-ova.img")));
+        NothingLeft();
+    }
 }

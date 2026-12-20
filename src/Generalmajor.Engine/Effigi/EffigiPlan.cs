@@ -77,7 +77,8 @@ public sealed class EffigiPlan
         if (parts[0].Offset > 0) areas.Add(new("Partition table and boot code", "head", 0, 0, parts[0].Offset, 0, ""));
         Move = MoveOf(old, to);
         if (old.Style == "MBR" && parts[^1].Kind == "recovery") Notes.Add("MBR disk: the recovery partition stays where it is (moving it is only built for GPT); C: grows only if it is the last partition.");
-        Windows = parts.Where(p => p.Kind == "data" && p.IsNtfs).OrderByDescending(p => p.Size).FirstOrDefault();
+        var ntfsData = parts.Where(p => p.Kind == "data" && p.IsNtfs).ToList();
+        Windows = ntfsData.FirstOrDefault(p => HasWindows(old, p)) ?? ntfsData.OrderByDescending(p => p.Size).FirstOrDefault();
         var order = new List<EffigiPart>();
         if (Windows is not null) order.Add(Windows);
         order.AddRange(parts.Where(p => p.Kind == "efi"));
@@ -102,6 +103,9 @@ public sealed class EffigiPlan
         if (to.IsImageTarget && end < old.Size) areas.Add(new("Backup partition table", "tail", 0, end, old.Size - end, end, "copied whole"));
         return areas;
     }
+
+    private static bool HasWindows(EffigiDisk disk, EffigiPart part) =>
+        !disk.IsFile && disk.Disk.Partitions.FirstOrDefault(x => x.Offset == part.Offset) is { Letter.Length: > 0 } live && File.Exists(live.Letter + @":\Windows\System32\config\SYSTEM");
 
     public EffigiMap DomainMap(long size)
     {

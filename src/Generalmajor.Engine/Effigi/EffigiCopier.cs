@@ -37,7 +37,7 @@ public sealed class EffigiCopier(IEffigiMedium from, IEffigiMedium to, EffigiMap
 
     public void Retry(EffigiArea a, CancellationToken stop) => Run(() =>
     {
-        foreach (var r in Left(a, "?*/")) Sectors(a, r, false, stop);
+        Split(a, Left(a, "?*/"), stop);
         for (var i = 0; i < Retries; i++)
         {
             var bad = Left(a, "-");
@@ -108,6 +108,29 @@ public sealed class EffigiCopier(IEffigiMedium from, IEffigiMedium to, EffigiMap
         map.Set(start, end, '/');
     }
 
+    /// <summary>Splits failed runs in half (breadth-first) so readable pockets are rescued in larger reads before falling back to single sectors.</summary>
+    private void Split(EffigiArea a, IReadOnlyList<EffigiRun> runs, CancellationToken stop)
+    {
+        var queue = new Queue<EffigiRun>(runs);
+        while (queue.Count > 0)
+        {
+            var r = queue.Dequeue();
+            if (r.Length <= sector)
+            {
+                if (!Copy(a, r.Start, (int)r.Length, stop)) map.Set(r.Start, r.End, '-');
+                continue;
+            }
+            var mid = r.Start + r.Length / sector / 2 * sector;
+            foreach (var half in new[] { new EffigiRun(r.Start, mid), new EffigiRun(mid, r.End) })
+            {
+                if (half.Length <= 0) continue;
+                if (half.Length <= Big && Copy(a, half.Start, (int)half.Length, stop)) continue;
+                if (half.Length <= sector) map.Set(half.Start, half.End, '-');
+                else queue.Enqueue(half);
+            }
+        }
+    }
+
     private void Sectors(EffigiArea a, EffigiRun r, bool back, CancellationToken stop)
     {
         for (var pos = back ? r.End - sector : r.Start; back ? pos >= r.Start : pos < r.End; pos += back ? -sector : sector)
@@ -147,9 +170,11 @@ public sealed class EffigiCopier(IEffigiMedium from, IEffigiMedium to, EffigiMap
         return true;
     }
 
-    /// <summary>The read that hangs keeps its own buffer; its error, if one ever comes, is nobody's any more.</summary>
+    /// <summary>Cancels the hung I/O so the worker thread can unwind; if the driver ignores it, the hung read keeps its own buffer.</summary>
     private void Leave(Task read, Exception why)
     {
+        from.CancelPendingIo();
+        Task.WaitAny([read], 250);
         read.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
         buffer = new byte[Big];
         throw why;

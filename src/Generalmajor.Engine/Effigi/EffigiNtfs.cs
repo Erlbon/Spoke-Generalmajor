@@ -10,7 +10,7 @@ public static class EffigiNtfs
 
     public sealed record Used(bool Ok, string Message, IReadOnlyList<EffigiRun> Runs, long Bytes);
 
-    private sealed record Attribute(uint Type, bool Resident, string Name, byte[] Value, List<(long Cluster, long Count)> Runs, long Size);
+    private sealed record Attribute(uint Type, bool Resident, string Name, byte[] Value, List<(long Cluster, long Count)> Runs, long Size, long StartingVcn = 0);
 
     private const int RootRecord = 5, BitmapRecord = 6;
 
@@ -87,7 +87,7 @@ public static class EffigiNtfs
                 if (len < 64) return null;
                 int o = BinaryPrimitives.ReadUInt16LittleEndian(a[32..]);
                 if (o > len || Decode(a[o..]) is not { } runs) return null;
-                all.Add(new(type, false, name, [], runs, BinaryPrimitives.ReadInt64LittleEndian(a[48..])));
+                all.Add(new(type, false, name, [], runs, BinaryPrimitives.ReadInt64LittleEndian(a[48..]), BinaryPrimitives.ReadInt64LittleEndian(a[16..])));
             }
             at += len;
         }
@@ -107,6 +107,82 @@ public static class EffigiNtfs
         return all.Length >= size ? all.ToArray() : null;
     }
 
+    private static List<long> AttributeListRecords(byte[] b)
+    {
+        var records = new List<long>();
+        var seen = new HashSet<long>();
+        for (var at = 0; at + 26 <= b.Length;)
+        {
+            int len = BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(at + 4));
+            if (len < 26 || at + len > b.Length) break;
+            var rec = BinaryPrimitives.ReadInt64LittleEndian(b.AsSpan(at + 16)) & 0xFFFFFFFFFFFF;
+            if (seen.Add(rec)) records.Add(rec);
+            at += len;
+        }
+        return records;
+    }
+
+    private static List<Attribute>? AllAttributes(IEffigiMedium m, long part, Volume v, int sector, long self, byte[] record, Func<long, byte[]?> readRecord)
+    {
+        var list = Attributes(record);
+        if (list is null) return null;
+        var attrList = list.FirstOrDefault(x => x.Type == 0x20);
+        if (attrList is null) return list;
+        var raw = attrList.Resident ? attrList.Value : Content(m, part, v, sector, attrList.Runs, attrList.Size);
+        if (raw is null) return null;
+        var all = new List<Attribute>(list);
+        foreach (var rec in AttributeListRecords(raw))
+        {
+            if (rec == self) continue;
+            if (readRecord(rec) is not { } ext || Attributes(ext) is not { } extList) return null;
+            all.AddRange(extList.Where(x => x.Type != 0x20));
+        }
+        return all;
+    }
+
+    private static List<(long Record, long Cluster, long Count)> BuildPlaces(IEnumerable<(long Cluster, long Count)> runs, Volume v)
+    {
+        var places = new List<(long Record, long Cluster, long Count)>();
+        long n = 0;
+        foreach (var (cluster, count) in runs)
+        {
+            if (cluster < 0) return [];
+            places.Add((n, cluster, count));
+            n += count * v.Cluster / v.RecordSize;
+        }
+        return places;
+    }
+
+    private static byte[]? ReadMftRecord(IEffigiMedium m, long part, Volume v, int sector, List<(long Record, long Cluster, long Count)> places, long number)
+    {
+        foreach (var (record, cluster, count) in places)
+            if (number >= record && number < record + count * v.Cluster / v.RecordSize)
+                try { return Fixed(m.Bytes(part + cluster * v.Cluster + (number - record) * v.RecordSize, v.RecordSize, sector)); } catch (IOException) { return null; }
+        return null;
+    }
+
+    private static (List<(long Record, long Cluster, long Count)> Places, long MftSize)? MftLayout(IEffigiMedium m, long part, Volume v, int sector)
+    {
+        var first = Fixed(m.Bytes(part + v.MftAt * v.Cluster, v.RecordSize, sector));
+        if (first is null || Attributes(first) is not { } baseAttrs) return null;
+        var baseData = baseAttrs.Where(x => x is { Type: 0x80, Name: "", Resident: false }).OrderBy(x => x.StartingVcn).ToList();
+        if (baseData.Count == 0) return null;
+        var places = BuildPlaces(baseData.SelectMany(x => x.Runs), v);
+        if (places.Count == 0) return null;
+        var size = baseData[0].Size;
+        if (baseAttrs.Any(x => x.Type == 0x20))
+        {
+            var full = AllAttributes(m, part, v, sector, 0, first, n => ReadMftRecord(m, part, v, sector, places, n));
+            if (full is null) return null;
+            var allData = full.Where(x => x is { Type: 0x80, Name: "", Resident: false }).OrderBy(x => x.StartingVcn).ToList();
+            if (allData.Count == 0) return null;
+            places = BuildPlaces(allData.SelectMany(x => x.Runs), v);
+            if (places.Count == 0) return null;
+            size = allData[0].Size;
+        }
+        return (places, size);
+    }
+
     /// <summary>The used clusters, as bytes of the disk. The bitmap is read once and kept in a file: a failing disk is never read twice.</summary>
     public static Used UsedSpace(IEffigiMedium m, long at, long size, int sector, string keep)
     {
@@ -123,8 +199,19 @@ public static class EffigiNtfs
             try
             {
                 var r = Fixed(m.Bytes(at + v.MftAt * v.Cluster + (long)BitmapRecord * v.RecordSize, v.RecordSize, sector));
-                if (r is not null && Attributes(r) is { } list && list.Where(x => x is { Type: 0x80, Name: "" }).ToList() is [var data] && list.All(x => x.Type != 0x20))
-                    bits = data.Resident ? data.Value : Content(m, at, v, sector, data.Runs, data.Size);
+                if (r is not null && Attributes(r) is { } list)
+                {
+                    if (list.Any(x => x.Type == 0x20))
+                    {
+                        var layout = MftLayout(m, at, v, sector);
+                        list = layout is { } l ? AllAttributes(m, at, v, sector, BitmapRecord, r, n => ReadMftRecord(m, at, v, sector, l.Places, n)) : null;
+                    }
+                    if (list is not null && list.Where(x => x is { Type: 0x80, Name: "" }).OrderBy(x => x.StartingVcn).ToList() is { Count: > 0 } datas)
+                    {
+                        var head = datas[0];
+                        bits = head.Resident ? head.Value : Content(m, at, v, sector, datas.Where(x => !x.Resident).SelectMany(x => x.Runs).ToList(), head.Size);
+                    }
+                }
             }
             catch (IOException) { }
             if (bits is null || bits.Length < need) return Whole("$Bitmap not readable");
@@ -158,24 +245,10 @@ public static class EffigiNtfs
     {
         if (Look(m, at, sector) is not { } v) return null;
         var clusters = EffigiRun.Merge(bad.Select(r => new EffigiRun(r.Start / v.Cluster, (r.End + v.Cluster - 1) / v.Cluster)));
-        var first = Fixed(m.Bytes(at + v.MftAt * v.Cluster, v.RecordSize, sector));
-        if (first is null || Attributes(first)?.FirstOrDefault(x => x is { Type: 0x80, Name: "" }) is not { Resident: false } mft) return null;
-
-        var places = new List<(long Record, long Cluster, long Count)>();
-        long n = 0;
-        foreach (var (cluster, count) in mft.Runs)
-        {
-            if (cluster < 0) return null;
-            places.Add((n, cluster, count));
-            n += count * v.Cluster / v.RecordSize;
-        }
-        byte[]? RecordAt(long number)
-        {
-            foreach (var (record, cluster, count) in places)
-                if (number >= record && number < record + count * v.Cluster / v.RecordSize)
-                    try { return Fixed(m.Bytes(at + cluster * v.Cluster + (number - record) * v.RecordSize, v.RecordSize, sector)); } catch (IOException) { return null; }
-            return null;
-        }
+        if (MftLayout(m, at, v, sector) is not { } layout) return null;
+        var (places, mftSize) = layout;
+        var n = places.Sum(p => p.Count * v.Cluster / v.RecordSize);
+        byte[]? RecordAt(long number) => ReadMftRecord(m, at, v, sector, places, number);
         static (string Name, long Parent)? NameOf(List<Attribute> list)
         {
             var names = list.Where(a => a is { Type: 0x30, Resident: true } && a.Value.Length > 66 && a.Value.Length >= 66 + 2 * a.Value[64]).ToList();
@@ -183,7 +256,7 @@ public static class EffigiNtfs
         }
 
         var hits = new SortedSet<long>();
-        var total = Math.Min(n, mft.Size / v.RecordSize);
+        var total = Math.Min(n, mftSize / v.RecordSize);
         const int Chunk = 1 << 20;
         foreach (var (record, cluster, count) in places)
         {
@@ -209,7 +282,7 @@ public static class EffigiNtfs
             var at2 = h;
             for (var depth = 0; depth < 128 && at2 != RootRecord; depth++)
             {
-                if (RecordAt(at2) is not { } r || Attributes(r) is not { } list || NameOf(list) is not { } name) return path.Length > 0 ? "(folder not found)" + path : "file number " + h;
+                if (RecordAt(at2) is not { } r || AllAttributes(m, at, v, sector, at2, r, RecordAt) is not { } list || NameOf(list) is not { } name) return path.Length > 0 ? "(folder not found)" + path : "file number " + h;
                 path = "/" + name.Name + path;
                 at2 = name.Parent;
             }

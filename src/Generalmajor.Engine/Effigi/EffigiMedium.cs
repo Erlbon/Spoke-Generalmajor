@@ -15,23 +15,38 @@ public interface IEffigiMedium : IDisposable
 
     void Write(long at, byte[] from, int count);
     void Flush();
+
+    /// <summary>Cancels any in-flight synchronous read/write on this medium so a hung drive unwinds cleanly.</summary>
+    void CancelPendingIo() { }
 }
 
-public sealed partial class EffigiMedium : IEffigiMedium
+public sealed unsafe partial class EffigiMedium : IEffigiMedium
 {
+    private const int AlignedChunk = 1 << 20, Align = 4096;
     private readonly SafeFileHandle handle;
-    private readonly bool writes;
+    private readonly bool writes, unbuffered;
+    private readonly int sector;
+    private byte* aligned;
+    private int activeReads;
 
-    private EffigiMedium(SafeFileHandle handle, long size, bool writes) => (this.handle, Size, this.writes) = (handle, size, writes);
+    private EffigiMedium(SafeFileHandle handle, long size, bool writes, bool unbuffered = false, int sector = 512) =>
+        (this.handle, Size, this.writes, this.unbuffered, this.sector) = (handle, size, writes, unbuffered, sector is 512 or 4096 ? sector : 512);
 
     public long Size { get; }
 
     public static IEffigiMedium Open(EffigiDisk d, bool write)
     {
         if (d.Target.Length == 0) throw new EffigiException("Test disks: nothing was changed.");
-        if (!d.IsFile) return write ? OpenDisk(d) : new EffigiMedium(RawDisk.OpenRead(d.Target), d.Size, false);
+        if (!d.IsFile)
+        {
+            if (write) return OpenDisk(d);
+            var (h, direct) = RawDisk.OpenReadDirect(d.Target);
+            return new EffigiMedium(h, d.Size, false, direct, d.Sector);
+        }
         if (d.Target.StartsWith(@"\\.\", StringComparison.Ordinal)) throw new EffigiException("This is a disk, not an image file.");
         if (write && !d.IsImageTarget && d.ImageFile.Length > 0) throw new EffigiException("This image file is the From disk: it is only read.");
+        if (d.ImageFormat == "001") return write ? throw new EffigiException("A split raw image is read-only.") : SplitMedium.Open(d.Target, d.Size);
+        if (d.DirectTarget && d.ImageFormat == "vhdx") return EffigiVhdx.Open(d.Target, d.Size, write);
         return new EffigiMedium(File.OpenHandle(d.Target, FileMode.Open, write ? FileAccess.ReadWrite : FileAccess.Read, FileShare.ReadWrite), d.Size, write);
     }
 
@@ -50,12 +65,43 @@ public sealed partial class EffigiMedium : IEffigiMedium
     public void Read(long at, byte[] into, int count)
     {
         Inside(at, count);
+        if (unbuffered) { ReadUnbuffered(at, into, count); return; }
         for (var got = 0; got < count;)
         {
             var n = RandomAccess.Read(handle, into.AsSpan(got, count - got), at + got);
             if (n <= 0) throw new IOException($"short read at {at}: {got} of {count} bytes");
             got += n;
         }
+    }
+
+    private void ReadUnbuffered(long at, byte[] into, int count)
+    {
+        if (aligned is null) aligned = (byte*)NativeMemory.AlignedAlloc(AlignedChunk, Align);
+        Interlocked.Increment(ref activeReads);
+        try
+        {
+            var start = at / sector * sector;
+            var end = Math.Min((at + count + sector - 1) / sector * sector, Size);
+            var done = 0;
+            for (var pos = start; pos < end;)
+            {
+                var take = (int)Math.Min(AlignedChunk, end - pos);
+                var span = new Span<byte>(aligned, take);
+                var got = 0;
+                while (got < take)
+                {
+                    var n = RandomAccess.Read(handle, span[got..], pos + got);
+                    if (n <= 0) throw new IOException($"short read at {pos + got}: {got} of {take} bytes");
+                    got += n;
+                }
+                var skip = (int)Math.Max(0, at - pos);
+                var copy = Math.Min(take - skip, count - done);
+                span.Slice(skip, copy).CopyTo(into.AsSpan(done, copy));
+                done += copy;
+                pos += take;
+            }
+        }
+        finally { Interlocked.Decrement(ref activeReads); }
     }
 
     public void Write(long at, byte[] from, int count)
@@ -70,7 +116,20 @@ public sealed partial class EffigiMedium : IEffigiMedium
         if (writes) RandomAccess.FlushToDisk(handle);
     }
 
-    public void Dispose() => handle.Dispose();
+    public void CancelPendingIo()
+    {
+        if (!handle.IsClosed && !handle.IsInvalid) CancelIoEx(handle, 0);
+    }
+
+    public void Dispose()
+    {
+        handle.Dispose();
+        if (aligned is not null && Volatile.Read(ref activeReads) == 0) { NativeMemory.AlignedFree(aligned); aligned = null; }
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CancelIoEx(SafeFileHandle handle, nint overlapped);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -126,6 +185,59 @@ public sealed partial class EffigiMedium : IEffigiMedium
         using var h = File.OpenHandle(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
         var set = sparse ? (byte)1 : (byte)0;
         if (!DeviceIoControl(h, 0x000900C4, &set, 1, null, 0, out _, 0) && !sparse && File.GetAttributes(file).HasFlag(FileAttributes.SparseFile)) throw new IOException(Marshal.GetLastPInvokeErrorMessage());
+    }
+
+    /// <summary>A split raw image (.001, .002, ...) read directly across its parts without unpacking.</summary>
+    private sealed class SplitMedium(IReadOnlyList<(long Start, long End, SafeFileHandle Handle)> parts, long size) : IEffigiMedium
+    {
+        public long Size => size;
+
+        public static SplitMedium Open(string first, long size)
+        {
+            var (files, why) = EffigiImages.SplitParts(first);
+            if (files is null) throw new IOException(why);
+            var opened = new List<(long Start, long End, SafeFileHandle Handle)>(files.Count);
+            long pos = 0;
+            try
+            {
+                foreach (var f in files)
+                {
+                    var len = new FileInfo(f).Length;
+                    opened.Add((pos, pos + len, File.OpenHandle(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)));
+                    pos += len;
+                }
+                return new(opened, size > 0 ? size : pos);
+            }
+            catch
+            {
+                foreach (var p in opened) p.Handle.Dispose();
+                throw;
+            }
+        }
+
+        public void Read(long at, byte[] into, int count)
+        {
+            if (at < 0 || count < 0 || at > size - count) throw new EffigiException($"Outside the disk: {at}+{count} of {size}.");
+            var done = 0;
+            while (done < count)
+            {
+                var pos = at + done;
+                var part = parts.FirstOrDefault(p => pos >= p.Start && pos < p.End);
+                if (part.Handle is null) throw new IOException($"short read at {pos}: past end of split image");
+                var take = (int)Math.Min(count - done, part.End - pos);
+                var n = RandomAccess.Read(part.Handle, into.AsSpan(done, take), pos - part.Start);
+                if (n <= 0) throw new IOException($"short read at {pos}: {done} of {count} bytes");
+                done += n;
+            }
+        }
+
+        public void Write(long at, byte[] from, int count) => throw new EffigiException("This split raw image was opened for reading only.");
+        public void Flush() { }
+
+        public void Dispose()
+        {
+            foreach (var p in parts) p.Handle.Dispose();
+        }
     }
 }
 

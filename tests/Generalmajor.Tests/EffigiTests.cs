@@ -376,7 +376,7 @@ public sealed partial class EffigiTests : IDisposable
         var s = Two();
         var ask = Ask(s);
         Assert.StartsWith("failed: Too small", Run(new EffigiJob(s, ask with { Old = ask.New!, New = ask.Old })));
-        Assert.StartsWith("failed: The IanitorPE stick was not found.", Run(new EffigiJob(s, ask with { Root = "" })));
+        Assert.StartsWith("failed: No folder was set for Effigi's progress and logs", Run(new EffigiJob(s, ask with { Root = "" })));
         Assert.StartsWith("failed: Disk 2 is not the To disk that was picked.", Run(new EffigiJob(s, ask with { New = ask.New! with { Disk = ask.New!.Disk with { Serial = "OTHER12345" } } })));
         Assert.StartsWith("failed: Disk 1 is not the From disk that was picked.", Run(new EffigiJob(s, ask with { Old = ask.Old with { Disk = ask.Old.Disk with { Serial = "OTHER12345" } } })));
         Assert.StartsWith("failed: The From disk or the To disk is no longer there.", Run(new EffigiJob(s, ask with { New = ask.New! with { Disk = ask.New!.Disk with { Number = 9 } } })));
@@ -886,5 +886,275 @@ public sealed partial class EffigiTests : IDisposable
         Assert.True(EffigiJob.RestoreOldBcd(root, uefi, folder));
         Assert.Equal("xBCD", File.ReadAllText(Path.Combine(boot, "BCD")));
         Assert.False(EffigiJob.MoveOldBcd(Path.Combine(dir, "none"), uefi, folder));
+    }
+
+    [Fact]
+    public void Split_raw_image_is_read_restored_and_converted()
+    {
+        var raw = GptDisk();
+        var chunk = raw.Length / 3 / Ss * Ss;
+        var p1 = Write("disk.dd.001", raw[..chunk]);
+        var p2 = Write("disk.dd.002", raw[chunk..(2 * chunk)]);
+        Write("disk.dd.003", raw[(2 * chunk)..]);
+
+        var (d, why) = EffigiImages.Source(p1);
+        Assert.Equal("", why);
+        Assert.NotNull(d);
+        Assert.Equal(("001", raw.Length, "GPT", 4, false), (d!.ImageFormat, d.Size, d.Style, d.Parts.Count, d.WholeOnly));
+        Assert.StartsWith("This is a later part of a split raw image (.002).", EffigiImages.Source(p2).Why);
+
+        // Restoring .001 directly to a disk works without unpacking and uses NTFS used space.
+        var to = Write("target.img", Enumerable.Repeat((byte)0xEE, (int)NewSize).ToArray());
+        var s = Storage(new { Number = 1, Name = "To", Serial = "BBBB2222", DiskImage = "target.img", Size = NewSize });
+        var job = new EffigiJob(s, new() { Old = d, New = EffigiDisk.All(s)[0], Root = Path.Combine(dir, "copies") });
+        Assert.StartsWith("done: ", Run(job));
+        Assert.Equal(0xEE, File.ReadAllBytes(to)[WinAt + 2000 * Cluster]);
+
+        // Converting .001 to .img produces an exact byte-for-byte match.
+        var outImg = Path.Combine(dir, "out.img");
+        var conv = new EffigiJob(s, new() { Old = d, NewImage = outImg, Root = Path.Combine(dir, "copies2"), Volumes = () => [new("T", dir, "Test", "NTFS", 1L << 32, 1L << 32, [], false, false)] });
+        Assert.StartsWith("done: ", Run(conv));
+        Same(raw, File.ReadAllBytes(outImg));
+
+        // A missing middle part is reported clearly.
+        File.Delete(p2);
+        Assert.StartsWith("A part of this split raw image is missing (disk.dd.002)", EffigiImages.Source(p1).Why);
+    }
+
+    [Fact]
+    public void Macrium_X_image_explains_closed_format_by_extension_and_footer()
+    {
+        var fake = new byte[2048];
+        "MACRIUM_FILE"u8.CopyTo(fake.AsSpan(fake.Length - 12));
+        var byExt = Write("backup.mrimgx", new byte[2048]);
+        var byFooter = Write("renamed.bin", fake);
+        Assert.Contains("Macrium Reflect", EffigiImages.Source(byExt).Why);
+        Assert.DoesNotContain("img_to_vhdx", EffigiImages.Source(byExt).Why);
+        Assert.Contains("Macrium Reflect", EffigiImages.Source(byFooter).Why);
+        Assert.DoesNotContain("img_to_vhdx", EffigiImages.Source(byFooter).Why);
+    }
+
+    [Fact]
+    public void Raw_img_restore_uses_NTFS_used_space()
+    {
+        var raw = Write("from.img", GptDisk());
+        var (d, why) = EffigiImages.Source(raw);
+        Assert.Equal("", why);
+        Assert.False(d!.WholeOnly);
+        var to = Write("to.img", Enumerable.Repeat((byte)0xEE, (int)NewSize).ToArray());
+        var s = Storage(new { Number = 1, Name = "To", Serial = "CCCC3333", DiskImage = "to.img", Size = NewSize });
+        var job = new EffigiJob(s, new() { Old = d, New = EffigiDisk.All(s)[0], Root = Path.Combine(dir, "copies") });
+        Assert.StartsWith("done: ", Run(job));
+        Assert.Equal(0xEE, File.ReadAllBytes(to)[WinAt + 2000 * Cluster]);
+    }
+
+    private sealed class HangMedium : IEffigiMedium
+    {
+        public readonly ManualResetEventSlim Cancelled = new(false);
+        public long Size => 64 * 1024;
+        public void Read(long at, byte[] into, int count) { Cancelled.Wait(); throw new IOException("cancelled"); }
+        public void Write(long at, byte[] from, int count) { }
+        public void Flush() { }
+        public void CancelPendingIo() => Cancelled.Set();
+        public void Dispose() => Cancelled.Dispose();
+    }
+
+    private sealed class SplitProbeMedium(long size, long badSector) : IEffigiMedium
+    {
+        public int Reads;
+        public long Size => size;
+        public void Read(long at, byte[] into, int count)
+        {
+            Reads++;
+            if (at <= badSector && at + count > badSector) throw new IOException("bad sector");
+            into.AsSpan(0, count).Fill(0x5A);
+        }
+        public void Write(long at, byte[] from, int count) { }
+        public void Flush() { }
+        public void Dispose() { }
+    }
+
+    private sealed class NullMedium(long size) : IEffigiMedium
+    {
+        public long Size => size;
+        public void Read(long at, byte[] into, int count) { }
+        public void Write(long at, byte[] from, int count) { }
+        public void Flush() { }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public void Copier_cancels_hung_io_on_timeout_and_splits_bad_zones_logarithmically()
+    {
+        using var hang = new HangMedium();
+        using var sink = new NullMedium(hang.Size);
+        var map = new EffigiMap(hang.Size);
+        var area = new EffigiArea("Test", "whole", 0, 0, hang.Size, 0, "");
+        var copier = new EffigiCopier(hang, sink, map, [new(0, hang.Size)], Ss) { Timeout = TimeSpan.FromMilliseconds(80) };
+        Assert.Throws<EffigiQuietException>(() => copier.Fast(area, default));
+        Assert.True(hang.Cancelled.IsSet);
+
+        // 64 KiB (128 sectors) with 1 bad sector in the middle: binary split rescues 127 good sectors in ~15 reads instead of 128.
+        using var probe = new SplitProbeMedium(64 * 1024, 64 * Ss);
+        using var outSink = new NullMedium(probe.Size);
+        var map2 = new EffigiMap(probe.Size);
+        map2.Set(0, probe.Size, '/');
+        var c2 = new EffigiCopier(probe, outSink, map2, [new(0, probe.Size)], Ss) { Retries = 0 };
+        c2.Retry(new("Test", "whole", 0, 0, probe.Size, 0, ""), default);
+        Assert.Equal(probe.Size - Ss, map2.Runs("+").Sum(r => r.Length));
+        Assert.Equal([new EffigiRun(64 * Ss, 65 * Ss)], map2.Runs("-"));
+        Assert.True(probe.Reads < 30, $"Expected logarithmic split (<30 reads), got {probe.Reads}");
+    }
+
+    [Fact]
+    public void Ntfs_used_space_follows_attribute_list_for_bitmap()
+    {
+        // Build a minimal 1 MiB NTFS volume where $Bitmap (record 6) stores its $DATA in extension record 10 via $ATTRIBUTE_LIST (0x20).
+        var raw = new byte[MiB];
+        const int cs = 4096, rec = 1024, mftCluster = 4, bitmapCluster = 16;
+        "NTFS    "u8.CopyTo(raw.AsSpan(3));
+        BitConverter.GetBytes((ushort)Ss).CopyTo(raw, 11);
+        raw[13] = cs / Ss;
+        BitConverter.GetBytes((long)(raw.Length / Ss)).CopyTo(raw, 0x28);
+        BitConverter.GetBytes((long)mftCluster).CopyTo(raw, 0x30);
+        raw[0x40] = unchecked((byte)(sbyte)-10); // 1024-byte MFT records
+
+        void StampRecord(int index, Action<byte[], int> writeAttrs, long baseRef = 0)
+        {
+            var r = new byte[rec];
+            "FILE"u8.CopyTo(r);
+            BitConverter.GetBytes((ushort)48).CopyTo(r, 4); // USA offset
+            BitConverter.GetBytes((ushort)3).CopyTo(r, 6);  // USA count (1 + 2 sectors)
+            BitConverter.GetBytes((ushort)56).CopyTo(r, 0x14); // first attr offset
+            BitConverter.GetBytes((ushort)1).CopyTo(r, 22); // in use
+            BitConverter.GetBytes(baseRef).CopyTo(r, 0x20);
+            writeAttrs(r, 56);
+            // Apply fixup sequence number (1)
+            r[48] = 1; r[49] = 0;
+            r[50] = r[510]; r[51] = r[511]; r[510] = 1; r[511] = 0;
+            r[52] = r[1022]; r[53] = r[1023]; r[1022] = 1; r[1023] = 0;
+            r.CopyTo(raw, mftCluster * cs + index * rec);
+        }
+
+        static int WriteNonResidentData(byte[] r, int at, long startCluster, long clusterCount, long size)
+        {
+            const int len = 72;
+            BitConverter.GetBytes((uint)0x80).CopyTo(r, at);
+            BitConverter.GetBytes(len).CopyTo(r, at + 4);
+            r[at + 8] = 1; // non-resident
+            BitConverter.GetBytes((ushort)64).CopyTo(r, at + 32); // data runs offset
+            BitConverter.GetBytes(size).CopyTo(r, at + 48);
+            r[at + 64] = 0x11; // 1 byte count, 1 byte offset
+            r[at + 65] = (byte)clusterCount;
+            r[at + 66] = (byte)startCluster;
+            r[at + 67] = 0;
+            return at + len;
+        }
+
+        // Record 0 ($MFT): covers 4 clusters (16 records) at mftCluster.
+        StampRecord(0, (r, at) =>
+        {
+            at = WriteNonResidentData(r, at, mftCluster, 4, 16 * rec);
+            BitConverter.GetBytes(uint.MaxValue).CopyTo(r, at);
+        });
+
+        // Record 6 ($Bitmap): resident $ATTRIBUTE_LIST (0x20) pointing to extension record 10.
+        StampRecord(6, (r, at) =>
+        {
+            var entry = new byte[32];
+            BitConverter.GetBytes((uint)0x80).CopyTo(entry, 0);
+            BitConverter.GetBytes((ushort)32).CopyTo(entry, 4);
+            BitConverter.GetBytes((long)10).CopyTo(entry, 16); // extension record 10
+            const int attrLen = 24 + 32;
+            BitConverter.GetBytes((uint)0x20).CopyTo(r, at);
+            BitConverter.GetBytes(attrLen).CopyTo(r, at + 4);
+            r[at + 8] = 0; // resident
+            BitConverter.GetBytes(entry.Length).CopyTo(r, at + 16);
+            BitConverter.GetBytes((ushort)24).CopyTo(r, at + 20);
+            entry.CopyTo(r, at + 24);
+            BitConverter.GetBytes(uint.MaxValue).CopyTo(r, at + attrLen);
+        });
+
+        // Record 10 (extension record for $Bitmap): non-resident $DATA at bitmapCluster.
+        StampRecord(10, (r, at) =>
+        {
+            at = WriteNonResidentData(r, at, bitmapCluster, 1, 32);
+            BitConverter.GetBytes(uint.MaxValue).CopyTo(r, at);
+        }, baseRef: 6);
+
+        // Mark only clusters 0..7 as used in $Bitmap.
+        raw[bitmapCluster * cs] = 0xFF;
+
+        var f = Write("attrlist.img", raw);
+        using var m = EffigiMedium.Open(EffigiImages.Source(f).Disk!, false);
+        var used = EffigiNtfs.UsedSpace(m, 0, raw.Length, Ss, Path.Combine(dir, "bmp.bin"));
+        Assert.True(used.Ok, used.Message);
+        Assert.Equal(8 * cs, used.Bytes);
+    }
+
+    [Fact]
+    public void Hidden_space_report_formats_HPA_DCO_and_NVMe()
+    {
+        Assert.Contains("none found", EffigiJob.FormatHidden(new() { HpaSupported = true, DcoSupported = true, UserSectors = 1000, NativeSectors = 1000, DcoSectors = 1000 }, 512));
+        Assert.Contains("no hidden-area feature", EffigiJob.FormatHidden(new() { UserSectors = 1000 }, 512));
+        var hpa = EffigiJob.FormatHidden(new() { HpaSupported = true, UserSectors = 1000, NativeSectors = 3048 }, 512);
+        Assert.Contains("FOUND hidden space", hpa);
+        Assert.Contains("HPA", hpa);
+        var both = EffigiJob.FormatHidden(new() { HpaSupported = true, DcoSupported = true, UserSectors = 1000, NativeSectors = 2000, DcoSectors = 4000 }, 512);
+        Assert.Contains("HPA", both);
+        Assert.Contains("DCO", both);
+        var nvme = new EffigiDisk { Disk = new() { Number = 1, BusType = "NVMe", Size = 1L << 30 }, Target = @"\\.\PhysicalDrive1" };
+        Assert.Contains("NVMe drive", EffigiJob.HiddenText(nvme));
+    }
+
+    [Fact]
+    public void Vhdx_v2_create_params_support_512_and_4Kn_sectors()
+    {
+        var p512 = EffigiVhdx.BuildCreateParamsV2(10L << 30, 512);
+        Assert.Equal(2u, BitConverter.ToUInt32(p512, 0));
+        Assert.Equal(10UL << 30, BitConverter.ToUInt64(p512, 24));
+        Assert.Equal(512u, BitConverter.ToUInt32(p512, 36));
+        Assert.Equal(512u, BitConverter.ToUInt32(p512, 40));
+
+        var p4k = EffigiVhdx.BuildCreateParamsV2(20L << 30, 4096);
+        Assert.Equal(2u, BitConverter.ToUInt32(p4k, 0));
+        Assert.Equal(20UL << 30, BitConverter.ToUInt64(p4k, 24));
+        Assert.Equal(4096u, BitConverter.ToUInt32(p4k, 36));
+        Assert.Equal(4096u, BitConverter.ToUInt32(p4k, 40));
+    }
+
+    [Fact]
+    public void Ova_inspects_single_vmdk_and_rejects_empty_or_multi_disk()
+    {
+        string MakeOva(string name, params (string Entry, byte[] Data)[] entries)
+        {
+            var path = Path.Combine(dir, name);
+            using var fs = File.Create(path);
+            using var tar = new System.Formats.Tar.TarWriter(fs, System.Formats.Tar.TarEntryFormat.Ustar);
+            foreach (var (e, data) in entries)
+            {
+                var item = new System.Formats.Tar.UstarTarEntry(System.Formats.Tar.TarEntryType.RegularFile, e) { DataStream = new MemoryStream(data) };
+                tar.WriteEntry(item);
+            }
+            return path;
+        }
+
+        // Minimal KDMV sparse VMDK header reporting 2048 sectors (1 MiB).
+        var kdmv = new byte[512];
+        "KDMV"u8.CopyTo(kdmv);
+        BitConverter.GetBytes(3u).CopyTo(kdmv, 4);
+        BitConverter.GetBytes(2048L).CopyTo(kdmv, 12);
+
+        var good = MakeOva("appliance.ova", ("vm.ovf", "<Envelope/>"u8.ToArray()), ("vm-disk1.vmdk", kdmv));
+        var (info, why) = EffigiOva.Inspect(good);
+        Assert.Equal("", why);
+        Assert.NotNull(info);
+        Assert.Equal(("vm-disk1.vmdk", 2048L * 512), (info!.VmdkName, info.DiskSize));
+
+        var empty = MakeOva("empty.ova", ("vm.ovf", "<Envelope/>"u8.ToArray()));
+        Assert.Contains("no virtual disk", EffigiOva.Inspect(empty).Why);
+
+        var multi = MakeOva("multi.ova", ("d1.vmdk", kdmv), ("d2.vmdk", kdmv));
+        Assert.Contains("more than one disk", EffigiOva.Inspect(multi).Why);
     }
 }

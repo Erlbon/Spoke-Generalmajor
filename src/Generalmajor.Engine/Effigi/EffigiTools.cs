@@ -28,7 +28,7 @@ public static partial class EffigiTools
     public static bool IsPacked(string format) => format is "gz" or "xz" or "zst";
 
     /// <summary>The image's kind in words, for the messages.</summary>
-    public static string Word(string format) => format switch { "gz" => "gzip file", "zst" => "zstd file", "e01" => "E01", "ex01" => "Ex01", "vpc" => "vhd file", "clonezilla" => "Clonezilla image", _ => format + " file" };
+    public static string Word(string format) => format switch { "gz" => "gzip file", "zst" => "zstd file", "001" => "split raw image", "ova" => "OVA archive", "e01" => "E01", "ex01" => "Ex01", "vpc" => "vhd file", "clonezilla" => "Clonezilla image", _ => format + " file" };
 
     /// <summary>zstd's own number for a level.</summary>
     internal static int Level(string level) => level switch { "fast" => 1, "best" => 19, _ => 3 };

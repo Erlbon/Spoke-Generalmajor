@@ -27,7 +27,7 @@ public sealed partial class EffigiJob
         bool OnTo(string path) => !to.IsFile && On(path) is { } v && v.Disks.Contains(to.Number);
         if (OnTo(file)) throw Failed("The From image is on the To disk. Nothing was done.");
         // A Clonezilla image is a folder.
-        var mark = $"{old.Size} " + string.Join(' ', (Directory.Exists(file) ? Directory.GetFiles(file) : EffigiEwf.Is(format) ? EffigiEwf.Files(file) : [file]).Select(f => new FileInfo(f)).Select(f => $"{f.Length} {f.LastWriteTimeUtc.Ticks}"));
+        var mark = $"{old.Size} " + string.Join(' ', (Directory.Exists(file) ? Directory.GetFiles(file) : EffigiEwf.Is(format) ? EffigiEwf.Files(file) : format == "001" ? EffigiImages.SplitParts(file).Parts ?? [file] : [file]).Select(f => new FileInfo(f)).Select(f => $"{f.Length} {f.LastWriteTimeUtc.Ticks}"));
         // Beside it, beside the result, or where the copies are kept.
         var places = new[] { Path.GetDirectoryName(file)!, to.IsImageTarget ? Path.GetDirectoryName(to.ImageFile)! : ask.Root, ask.Root }.Distinct().Where(d => !OnTo(d)).Select(d => Path.Combine(d, Path.GetFileName(file) + ".effigi-unpacked.raw")).ToList();
         var at = places.FirstOrDefault(p => File.Exists(p + ".ok") && File.ReadAllText(p + ".ok") == mark && File.Exists(p) && new FileInfo(p).Length == old.Size);
@@ -59,6 +59,8 @@ public sealed partial class EffigiJob
                     raw.Flush(true);
                 }
                 else if (EffigiEwf.Is(format)) Log("  MD5 of what was in it: " + EffigiEwf.Unpack(file, at, Percent, stop) + (EffigiEwf.Read(file).Inside is { Md5.Length: > 0 } ? ", as stored inside it" : "; none is stored inside it"));
+                else if (format == "001") UnpackSplit(at, stop);
+                else if (format == "ova") UnpackOva(file, at, stop);
                 else UnpackRaw(file, format, at, stop);
                 if (new FileInfo(at).Length is var n && n != old.Size) throw new IOException($"{n} bytes were in it, not {old.Size}");
                 File.WriteAllText(at + ".ok", mark);
@@ -73,7 +75,7 @@ public sealed partial class EffigiJob
         }
         else Log("the raw working file of an earlier run is used again: " + at);
         unpacked = at;
-        old = (old with { Target = at, ImageFormat = "img" }).WithTable();
+        old = (old with { Target = at, ImageFormat = "img", WholeOnly = false }).WithTable();
         (Progress, stopText) = (before, "Stopped. Nothing was copied.");
 
         bool Room(string path)
@@ -88,6 +90,105 @@ public sealed partial class EffigiJob
         using (new FileStream(file, FileMode.CreateNew)) { }
         EffigiMedium.MakeSparse(file);
         return new(file, FileMode.Open, FileAccess.ReadWrite);
+    }
+
+    private void UnpackOva(string file, string at, CancellationToken stop)
+    {
+        var (ova, why) = EffigiOva.Inspect(file);
+        if (ova is null) throw new IOException(why);
+        var tmpVmdk = at + ".ova.vmdk";
+        try
+        {
+            Doing("Extracting disk from OVA", Path.GetFileName(ova.VmdkName));
+            EffigiOva.ExtractVmdk(file, ova.VmdkName, tmpVmdk, Bytes, stop);
+            Doing("Unpacking the vmdk inside OVA", Path.GetFileName(ova.VmdkName));
+            var image = EffigiTools.Image(tmpVmdk, "vmdk");
+            EffigiTools.Whole(tmpVmdk, "vmdk", stop);
+            EffigiTools.Convert(image, at, "img", Percent, stop);
+            Doing("Checking the unpacked OVA disk", Path.GetFileName(file));
+            if (!EffigiTools.Same(image, EffigiTools.Image(at, "img", old.Size), Percent, stop)) throw new IOException("what was unpacked differs from the image");
+        }
+        finally { Delete(tmpVmdk); }
+    }
+
+    /// <summary>Streams a healthy disk directly into .img.zst without a raw working copy; returns false to fall back to EffigiCopier if reading fails.</summary>
+    private bool TryStreamZstd(IEffigiMedium from, CancellationToken stop)
+    {
+        var (file, name, before) = (to.ImageFile, Path.GetFileName(to.ImageFile), Progress);
+        var readFailed = false;
+        using var shaHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var md5Hash = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        Doing("Packing into zstd", name);
+        stopText = "Stopped. The zstd file was not finished, so it was deleted.";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            EffigiTools.Pack(s => ReadAll(from, stop, (b, n) =>
+            {
+                try { shaHash.AppendData(b, 0, n); md5Hash.AppendData(b, 0, n); s.Write(b, 0, n); }
+                catch (IOException) { throw; }
+            }), old.Size, file, EffigiTools.Level(ask.Level), stop);
+        }
+        catch (IOException e)
+        {
+            readFailed = true;
+            Delete(file);
+            Log("direct zstd stream fell back to working copy: " + e.Message);
+        }
+        catch (OperationCanceledException) { Delete(file); throw; }
+        if (readFailed) { Progress = before; return false; }
+
+        var went = System.Convert.ToHexString(shaHash.GetHashAndReset());
+        var wentMd5 = System.Convert.ToHexString(md5Hash.GetHashAndReset());
+        if (hashing) (sha, md5) = (went, wentMd5);
+        Doing("Checking the zstd file", name);
+        long size = 0;
+        EffigiTools.Unpack(file, "zst", s => Pieces(s, stop, (b, n) => { shaHash.AppendData(b, 0, n); size += n; }), stop);
+        var back = System.Convert.ToHexString(shaHash.GetHashAndReset());
+        if (size != old.Size || back != went) throw Wrong("Checked the zstd file", $"it unpacks to {size} bytes with SHA-256 {back}, but {old.Size} bytes with {went} went in");
+        var bytes = new FileInfo(file).Length;
+        if (!hashing)
+            try { File.WriteAllText(ReportFile = file + ".effigi-report.txt", ZstdReport(bytes, back)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("report not written: " + e.Message); }
+        Steps = [new("Packed into zstd", true, $"{Words.Size(bytes)}, level {ask.Level} (streamed directly)"), new("Checked the zstd file", true, $"read back whole: it unpacks to {size} bytes with SHA-256 {back}, the same as what went in")];
+        if (hashing) Steps = [new("Hashes of the copy", true, $"SHA-256 {sha}, MD5 {md5} (in the report)"), .. Steps];
+        foreach (var s in Steps) Log($"{s.Step}: {s.Message}");
+        throw new End("done", $"{Words.Size(old.Size)} copied.");
+    }
+
+    private List<EffigiStep> StreamPackedToZstd(string sourceFile, string sourceFormat, CancellationToken stop)
+    {
+        var (file, name) = (to.ImageFile, Path.GetFileName(to.ImageFile));
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Doing("Packing into zstd", name);
+        long written = 0;
+        EffigiTools.Pack(dst => EffigiTools.Unpack(sourceFile, sourceFormat, src => Pieces(src, stop, (b, n) =>
+        {
+            hash.AppendData(b, 0, n);
+            dst.Write(b, 0, n);
+            written += n;
+        }), stop), old.Size, file, EffigiTools.Level(ask.Level), stop);
+        var went = System.Convert.ToHexString(hash.GetHashAndReset());
+        if (written != old.Size) throw Wrong("Checked the zstd file", $"{written} bytes came out of the source, expected {old.Size}");
+        Doing("Checking the zstd file", name);
+        long size = 0;
+        EffigiTools.Unpack(file, "zst", s => Pieces(s, stop, (b, n) => { hash.AppendData(b, 0, n); size += n; }), stop);
+        var back = System.Convert.ToHexString(hash.GetHashAndReset());
+        if (size != old.Size || back != went) throw Wrong("Checked the zstd file", $"it unpacks to {size} bytes with SHA-256 {back}, but {old.Size} bytes with {went} went in");
+        var bytes = new FileInfo(file).Length;
+        try { File.WriteAllText(ReportFile = file + ".effigi-report.txt", ZstdReport(bytes, back)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("report not written: " + e.Message); }
+        return [new("Packed into zstd", true, $"{Words.Size(bytes)}, level {ask.Level} (streamed directly)"), new("Checked the zstd file", true, $"read back whole: it unpacks to {size} bytes with SHA-256 {back}, the same as what went in")];
+    }
+
+    private void UnpackSplit(string at, CancellationToken stop)
+    {
+        using var raw = Sparse(at);
+        using var src = Open(old, false);
+        ReadAll(src, stop, (b, n) =>
+        {
+            if (b.AsSpan(0, n).IndexOfAnyExcept((byte)0) >= 0) raw.Write(b, 0, n); else raw.Position += n;
+        });
+        raw.SetLength(old.Size);
+        raw.Flush(true);
     }
 
     private void UnpackRaw(string file, string format, string at, CancellationToken stop)
@@ -326,7 +427,7 @@ public sealed partial class EffigiJob
         var (image, why) = EffigiImages.Source(ask.Old.ImageFile);
         old = image ?? throw Failed($"The From image cannot be read: {why} Nothing was written.");
         to = EffigiImages.Stub(old, ask.NewImage);
-        if (ask.Root.Length == 0) throw Failed("The IanitorPE stick was not found. The convert keeps its log on the stick, so it cannot start without it. Plug the stick in and press Look again.");
+        if (ask.Root.Length == 0) throw Failed(MissingRoot("convert"));
         Folder = Path.Combine(ask.Root, $"{DateTime.Now:yyyyMMdd-HHmmss}-convert-{EffigiFolder.Safe(Path.GetFileNameWithoutExtension(old.ImageFile))}");
         Directory.CreateDirectory(Folder);
         log = Path.Combine(Folder, "effigi.log");
@@ -334,8 +435,24 @@ public sealed partial class EffigiJob
         Log($"START convert {old.ImageFile} -> {to.ImageFile}");
         var need = EffigiImages.Need(old, null, to.ImageFormat, "", true, ask.Ewf.Compression == "none").Bytes;
         if (EffigiImages.TargetWhy(old, to.ImageFile, ask.Volumes(), need, part: ask.Ewf.PartBytes) is { Count: > 0 } no) throw Failed(string.Join(' ', no) + " Nothing was written.");
-        // qemu-img makes one of its kinds out of another by itself.
-        if (!EffigiImages.Own.Contains(kind) && !(EffigiTools.IsQemu(kind) && EffigiTools.IsQemu(to.ImageFormat))) Unpack(stop);
+        // Streaming packed raw (.gz/.xz) directly into .zst needs no unpacked working file at all.
+        if (kind is "gz" or "xz" && to.ImageFormat == "zst")
+        {
+            var keptDirect = new EffigiStep("Source file", true, "kept, not changed");
+            Directory.CreateDirectory(Path.GetDirectoryName(to.ImageFile)!);
+            try { Steps = [.. StreamPackedToZstd(old.ImageFile, kind, stop), keptDirect]; }
+            catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException)
+            {
+                Delete(to.ImageFile);
+                if (e is OperationCanceledException) throw;
+                Log("ERROR " + e);
+                throw Failed($"The zstd file could not be made: {e.Message.TrimEnd('.')}. The half file was deleted. Press Next to start again.");
+            }
+            throw new End("done", "Converted into zstd file and compared: the result holds the same disk as the source. The source file is kept.");
+        }
+        // qemu-img makes one of its kinds out of another by itself; split raw only needs unpacking for qemu-img, E01/Ex01 or Clonezilla.
+        var needsSingle = EffigiTools.IsQemu(to.ImageFormat) || EffigiEwf.Is(to.ImageFormat) || to.ImageFormat == "clonezilla";
+        if (!EffigiImages.Own.Contains(kind) && !(EffigiTools.IsQemu(kind) && EffigiTools.IsQemu(to.ImageFormat)) && (kind != "001" || needsSingle)) Unpack(stop);
         var kept = new EffigiStep("Source file", true, "kept, not changed");
         var done = $"Converted into {(EffigiEwf.Is(to.ImageFormat) ? EffigiTools.Word(to.ImageFormat) : to.ImageFormat)} and compared: the result holds the same disk as the source. The source file is kept.";
         if (!EffigiImages.Own.Contains(to.ImageFormat))

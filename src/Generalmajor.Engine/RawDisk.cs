@@ -7,7 +7,7 @@ namespace Generalmajor.Engine;
 /// <summary>Opens disks by their device name. The reading handle cannot write.</summary>
 public static partial class RawDisk
 {
-    private const uint GenericRead = 0x80000000, GenericWrite = 0x40000000, ShareReadWrite = 3, OpenExisting = 3, WriteThrough = 0x80000000;
+    private const uint GenericRead = 0x80000000, GenericWrite = 0x40000000, ShareReadWrite = 3, OpenExisting = 3, WriteThrough = 0x80000000, NoBuffering = 0x20000000;
 
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     private static partial SafeFileHandle CreateFile(string name, uint access, uint share, nint security, uint creation, uint flags, nint template);
@@ -28,6 +28,15 @@ public static partial class RawDisk
     }
 
     public static SafeFileHandle OpenRead(string path) => Open(path, GenericRead, 0);
+
+    /// <summary>Opens a physical disk for direct unbuffered reads (like ddrescue -d); falls back to buffered if the driver refuses.</summary>
+    internal static (SafeFileHandle Handle, bool Unbuffered) OpenReadDirect(string path)
+    {
+        var h = CreateFile(path, GenericRead, ShareReadWrite, 0, OpenExisting, NoBuffering, 0);
+        if (!h.IsInvalid) return (h, true);
+        h.Dispose();
+        return (OpenRead(path), false);
+    }
 
     internal static SafeFileHandle OpenWrite(string path) => Open(path, GenericRead | GenericWrite, WriteThrough);
 

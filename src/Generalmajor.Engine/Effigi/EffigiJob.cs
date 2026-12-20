@@ -32,6 +32,9 @@ public sealed record EffigiRequest
     /// <summary>A .vmdk as ESXi takes it.</summary>
     public bool Esxi { get; init; }
 
+    /// <summary>Stream directly into .img.zst without a raw working copy (falls back to a working copy if the From disk has read errors).</summary>
+    public bool StreamZstd { get; init; }
+
     public Func<IReadOnlyList<EffigiVolume>> Volumes { get; init; } = () => [];
 }
 
@@ -47,7 +50,10 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
     private readonly List<string> held = [];
     private readonly List<int> noted = [];
     private readonly List<EffigiStep> evidence = [];
+    private readonly Lock progressGate = new();
     private bool readOnlySet, filled, live;
+    private volatile string state = "running", phase = "Getting ready", area = "", message = "";
+    private EffigiProgress progress = new(0, 0, 0);
 
     /// <summary>The seam: how a disk or an image file is opened.</summary>
     public Func<EffigiDisk, bool, IEffigiMedium> Open { get; init; } = EffigiMedium.Open;
@@ -64,11 +70,11 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
     internal TimeSpan Settle { get; init; } = TimeSpan.FromSeconds(3);
 
     /// <summary>running, done, failed, stopped or quiet.</summary>
-    public string State { get; private set; } = "running";
+    public string State { get => state; private set => state = value; }
 
-    public string Phase { get; private set; } = "Getting ready";
-    public string Area { get; private set; } = "";
-    public string Message { get; private set; } = "";
+    public string Phase { get => phase; private set => phase = value; }
+    public string Area { get => area; private set => area = value; }
+    public string Message { get => message; private set => message = value; }
     public string Folder { get; private set; } = "";
     public string ReportFile { get; private set; } = "";
 
@@ -84,9 +90,28 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
 
     public EffigiProgress Progress
     {
-        get => live && Map is { } m && Plan is { } p ? EffigiProgress.Of(m, p.Domain) : field;
-        private set;
-    } = new(0, 0, 0);
+        get
+        {
+            lock (progressGate) return live && Map is { } m && Plan is { } p ? EffigiProgress.Of(m, p.Domain) : progress;
+        }
+        private set
+        {
+            lock (progressGate) progress = value;
+        }
+    }
+
+    private void SetLive(bool on)
+    {
+        lock (progressGate)
+        {
+            if (!on && live && Map is { } m && Plan is { } p) progress = EffigiProgress.Of(m, p.Domain);
+            live = on;
+        }
+    }
+
+    internal static string MissingRoot(string what) =>
+        Pc.IsPe ? $"The IanitorPE stick was not found. The {what} saves its progress and logs on the stick, so it cannot start without it. Plug the stick in and press Look again."
+        : $"No folder was set for Effigi's progress and logs, so the {what} cannot start.";
 
     public string LogFile => log;
 
@@ -130,8 +155,7 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
     /// <summary>On every way out: the notes taken away, the From disk writable again if it was, the report.</summary>
     private string Leave(string state, string message)
     {
-        if (live) Progress = Progress;
-        live = false;
+        SetLive(false);
         foreach (var n in noted) InUse.Clear("effigi", n);
         if (readOnlySet)
         {
@@ -203,7 +227,7 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
         if (old.Identity != ask.Old.Identity) throw Failed($"Disk {old.Number} is not the From disk that was picked. Nothing was done.");
 
         // ---- the copy folder: the same pair goes on from its map
-        if (ask.Root.Length == 0) throw Failed("The IanitorPE stick was not found. The copy saves its progress and logs on the stick, so it cannot start without it. Plug the stick in and press Look again.");
+        if (ask.Root.Length == 0) throw Failed(MissingRoot("copy"));
         if (!image_ && !to.IsFile && to.Disk.Letters.Contains(Path.GetFullPath(ask.Root)[..1].ToUpperInvariant())) throw Failed("The copy's own progress file and log would be on the To disk. Nothing was done.");
         Directory.CreateDirectory(ask.Root);
         var folder = ask.Fresh ? "" : EffigiFolder.Find(ask.Root, old, to, ask.EveryByte);
@@ -220,7 +244,7 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
         if (!image_ && InUse.Writing(to.Disk) is { Length: > 0 } busy) throw Failed(busy + " Nothing was done.");
         Note(old, "copying from this disk", false);
         if (!image_) Note(to, "copying onto this disk", true);
-        if (!EffigiImages.Own.Contains(old.ImageFormat) && old.ImageFile.Length > 0) Unpack(stop);
+        if (!EffigiImages.DirectRead(old.ImageFormat) && old.ImageFile.Length > 0) Unpack(stop);
 
         Doing("Checking the From disk for hidden space");
         Log("hidden space: " + Hidden);
@@ -254,11 +278,15 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
             var volume = EffigiImages.VolumeOf(to.ImageFile, volumes);
             var goingOn = File.Exists(to.Target);
             var need = EffigiImages.Need(old, Plan, to.ImageFormat, volume?.FileSystem ?? "", ask.EveryByte, ask.Ewf.Compression == "none").Bytes;
-            Log($"image {to.ImageFile}: needs {need} bytes{(volume is null ? "" : $", {volume.Free} free on {volume.Name}")}{(goingOn ? ", going on in the file there" : "")}");
+            var directZstNeed = EffigiImages.Need(old with { ImageFile = "stream" }, Plan, "zst", volume?.FileSystem ?? "", ask.EveryByte).Bytes;
+            var streamZst = to.ImageFormat == "zst" && !goingOn && !ask.Verify && (ask.StreamZstd || volume is not null && volume.Free < need && volume.Free >= directZstNeed);
+            if (streamZst) need = directZstNeed;
+            Log($"image {to.ImageFile}: needs {need} bytes{(volume is null ? "" : $", {volume.Free} free on {volume.Name}")}{(goingOn ? ", going on in the file there" : "")}{(streamZst ? " (streaming directly)" : "")}");
             if (goingOn && !resumed) throw Failed($"A different file is already there: {to.Target}. Nothing was written.");
             if (EffigiImages.TargetWhy(old, to.ImageFile, volumes, need, goingOn, ask.Ewf.PartBytes) is { Count: > 0 } why) throw Failed(string.Join(' ', why) + " Nothing was written.");
+            if (streamZst && TryStreamZstd(from, stop)) return;
             if (EffigiImages.Create(to) is { Length: > 0 } not) throw Failed(not);
-            Check(to);
+            if (!to.DirectTarget) Check(to);
         }
 
         // ---- nothing on the To disk mounted while it is written
@@ -269,7 +297,7 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
         using (var target = Open(to, true))
         {
             var copier = new EffigiCopier(from, target, map, Plan.Domain, old.Sector) { Timeout = Timeout, Save = () => map.Save(mapFile) };
-            live = true;
+            SetLive(true);
             foreach (var fast in new[] { true, false })
             {
                 foreach (var a in Plan.Areas)
@@ -288,9 +316,8 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
                     Log($"  {copier.Progress(a)}");
                 }
             }
+            SetLive(false);
             var end = Progress;
-            live = false;
-            Progress = end;
             done = (end.Rescued, end.Bad);
             Log($"copy done: {end.Rescued} bytes copied, {end.Bad} bytes unreadable, {end.Todo} bytes not tried");
             if (end.Bad > 0) Fill(target);
@@ -302,7 +329,7 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
         Doing("Getting ready to copy");
         Steps = [.. evidence, .. After()];
         if (!image_ && Disks().FirstOrDefault(d => d.Number == to.Number) is { } now) EffigiFolder.SayNew(folder, now);
-        if (image_ && !EffigiImages.Own.Contains(to.ImageFormat)) Steps = [.. Steps, .. Make(to with { ImageFormat = "img" }, stop)];
+        if (image_ && !EffigiImages.Own.Contains(to.ImageFormat) && !to.DirectTarget) Steps = [.. Steps, .. Make(to with { ImageFormat = "img" }, stop)];
         var bad = Steps.Where(s => !s.Ok).Select(s => s.Step).ToList();
         if (bad.Count > 0) throw Failed($"The data was copied ({Words.Size(done.Rescued)} copied, {Words.Size(done.Bad)} could not be read), but these steps failed: {string.Join(", ", bad)}. Press Open the log to see why.");
         throw new End("done", $"{Words.Size(done.Rescued)} copied." + (done.Bad > 0 ? $" {Words.Size(done.Bad)} could not be read: press Files hit by unreadable parts to see which files are damaged." : ""));
