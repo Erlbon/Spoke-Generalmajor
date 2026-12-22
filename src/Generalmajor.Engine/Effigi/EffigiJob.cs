@@ -21,6 +21,9 @@ public sealed record EffigiRequest
     /// <summary>The From disk read a second time afterwards and compared with the copy.</summary>
     public bool Verify { get; init; }
 
+    /// <summary>Goes on with the disks of an earlier run, without picking them again.</summary>
+    public bool GoingOn { get; init; }
+
     public string Notes { get; init; } = "";
 
     /// <summary>How small a .zst file or a Clonezilla image is packed: fast, normal or best.</summary>
@@ -225,6 +228,12 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
         var image_ = ask.NewImage.Length > 0;
         to = image_ ? EffigiImages.Stub(old, ask.NewImage) : disks.FirstOrDefault(d => d.Number == ask.New!.Number) ?? throw Failed("The From disk or the To disk is no longer there. Nothing was done.");
         if (old.Identity != ask.Old.Identity) throw Failed($"Disk {old.Number} is not the From disk that was picked. Nothing was done.");
+        foreach (var (found, picked) in image_ ? new[] { (old, ask.Old) } : [(old, ask.Old), (to, ask.New!)])
+        {
+            if (!found.NeedsUniqueId) continue;
+            if (found.Disk.UniqueId != picked.Disk.UniqueId) throw Failed($"Disk {found.Number} is not the disk that was picked, or it is on another connection now. Nothing was done. Pick both disks again.");
+            if (ask.GoingOn && !image_ && found.Disk.UniqueId.Length == 0) throw Failed($"Disk {found.Number} has no serial number and no ID of its own, so the From disk and the To disk cannot be told apart for sure. Nothing was done. Pick both disks again.");
+        }
 
         // ---- the copy folder: the same pair goes on from its map
         if (ask.Root.Length == 0) throw Failed(MissingRoot("copy"));

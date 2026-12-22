@@ -114,7 +114,7 @@ public sealed class LitmusJob(LitmusWork work, LitmusDrive drive, IStorage stora
     public string LogPath { get; init; } = "";
     public string RunOn { get; init; } = "";
 
-    /// <summary>The fix: what had to be typed, and what was.</summary>
+    /// <summary>The fix and putting blocks back: what had to be typed, and what was.</summary>
     public string Code { get; init; } = "";
     public string Typed { get; init; } = "";
 
@@ -245,10 +245,15 @@ public sealed class LitmusJob(LitmusWork work, LitmusDrive drive, IStorage stora
         return (r.Verdict switch { "stopped" => "stopped", "error" => "failed", _ => "done" }, LitmusReport.Verdict(Probe, r) + Save(Probe, r, ""));
     }
 
+    private void CodeTyped()
+    {
+        if (Code.Length == 0 || Typed != Code) throw new LitmusRefusal("The code was not typed.");
+    }
+
     private (string, string) DoFix(Disk d)
     {
         if (Probe is not { Verdict: "fake" } probe || probe.Claimed != d.Size) throw new LitmusRefusal("The quick probe has not found this drive to be a fake.");
-        if (Code.Length == 0 || Typed != Code) throw new LitmusRefusal("The code was not typed.");
+        CodeTyped();
         var plan = Litmus.Fix(d.Number, probe.Real);
         Phase("Making it usable at the real size");
         if (hands.Pretend)
@@ -270,6 +275,7 @@ public sealed class LitmusJob(LitmusWork work, LitmusDrive drive, IStorage stora
     /// <summary>The blocks of an interrupted probe, from its journal.</summary>
     private (string, string) DoRestore(Disk d)
     {
+        CodeTyped();
         Phase("Putting the saved blocks back");
         var saved = LitmusJournal.Read(JournalPath);
         if (saved.Claimed != d.Size) return ("failed", "Nothing was written: this journal belongs to a drive of another size.");

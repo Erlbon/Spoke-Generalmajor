@@ -661,14 +661,14 @@ internal sealed class DisksPanel : Panel
         return all;
     }
 
-    private string BackupLine => BackupDirs() is [var d, ..] ? $"The partition table is saved first, to {d}." : "The partition table is saved first, to a folder you pick (no IanitorPE stick found).";
+    private string BackupLine(Disk d) => PartBackup.FolderFor(d, BackupDirs()) is { Length: > 0 } dir ? $"The partition table is saved first, to {dir}." : "The partition table is saved first, to a folder you pick on another disk.";
 
     private string PickBackupDir(Disk d)
     {
         var mine = d.Letters.ToHashSet();
         while (true)
         {
-            var p = Ask.Folder(owner, "Where should the partition-table backups go?", $"No IanitorPE stick found. Pick a folder on a drive that is not on disk {d.Number}, the disk being changed.");
+            var p = Ask.Folder(owner, "Where should the partition-table backups go?", $"Pick a folder on a drive that is not on disk {d.Number}, the disk being changed.");
             if (p is null) return "";
             if (!mine.Contains(p[..1].ToUpperInvariant())) return backupDir = p;
             Ask.Confirm(owner, "Pick another drive", [$"That folder is on {p[..1].ToUpperInvariant()}:, which is on disk {d.Number}, the disk being changed. Pick a folder on another drive."], ok: "OK");
@@ -679,7 +679,10 @@ internal sealed class DisksPanel : Panel
     private (bool Go, string Note) BackUpTable(Disk d, string reason)
     {
         var why = "No folder was chosen for it.";
-        var dir = BackupDirs() is [var first, ..] ? first : (string)Invoke(() => PickBackupDir(d));
+        // The letters as they are now: one can have moved since the disks were read.
+        var now = storage.Again(d.Number) ?? d;
+        var dir = PartBackup.FolderFor(now, BackupDirs());
+        if (dir.Length == 0) dir = (string)Invoke(() => PickBackupDir(now));
         if (dir.Length > 0)
         {
             // Test disks have nothing to read but their own image file.
@@ -718,14 +721,14 @@ internal sealed class DisksPanel : Panel
                     if (MayChange(d) && Ask.Confirm(owner, $"Initialise disk ({style})",
                         [
                             $"Disk {n} ({d.Name}, {Words.Size(d.Size)}) will get a new, empty {style} partition table.", "If it has partitions now, they will disappear from the list and the disk will look empty. Use this only on a new or wiped disk.",
-                            .. d.ForeignLines(), BackupLine, "Type the disk number to confirm.",
+                            .. d.ForeignLines(), BackupLine(d), "Type the disk number to confirm.",
                         ], n.ToString(CultureInfo.InvariantCulture), "Initialise"))
                         Do(d, null, "init", $"Disk {n} initialised as {style}.", () => storage.Initialise(n, style == "GPT"), "Initialise " + style);
                 }, why: Why("init"));
         Button("New partition", "plus", () =>
         {
             if (MayChange(d) && Ask.Confirm(owner, "New partition",
-                [$"A new partition will fill the largest free space on disk {n} ({Words.Size(d.LargestFree)}).", d.Line, "It will be formatted NTFS and given the next free drive letter.", .. StickLine(d), BackupLine, "Type the disk number to confirm."], n.ToString(CultureInfo.InvariantCulture), "Create"))
+                [$"A new partition will fill the largest free space on disk {n} ({Words.Size(d.LargestFree)}).", d.Line, "It will be formatted NTFS and given the next free drive letter.", .. StickLine(d), BackupLine(d), "Type the disk number to confirm."], n.ToString(CultureInfo.InvariantCulture), "Create"))
                 Do(d, null, "newpart", $"New partition created on disk {n}.", () => storage.NewPartition(n), "New partition");
         }, off: d.IsRaw || d.LargestFree <= 10 << 20, why: Why("newpart"));
         Button("Restore partition table...", "recover", () => RestoreTable(d), why: Why("restore"));
@@ -828,7 +831,7 @@ internal sealed class DisksPanel : Panel
                 "The partition and all its files will be removed from the disk; the space becomes unallocated. This cannot be undone here (the Restore partition table button can put the old table back only if a backup was saved).",
             };
             if (d.IsBoot || d.IsSystem || p.IsActive || Regex.IsMatch(p.Type, "System|Reserved|Recovery")) lines.Add("WARNING: this is a system / boot / recovery partition - deleting it can stop the machine booting.");
-            lines.AddRange([.. StickLine(d, p), .. d.ForeignLines(p), BackupLine, $"Type \"{target}\" to confirm."]);
+            lines.AddRange([.. StickLine(d, p), .. d.ForeignLines(p), BackupLine(d), $"Type \"{target}\" to confirm."]);
             if (Ask.Confirm(owner, "Delete partition", lines, target, "Delete")) Do(d, p, "delete", $"Partition {at} deleted.", () => storage.Delete(n, at), "Delete partition " + at, dropPart: true);
         }, why: why);
     }
@@ -868,7 +871,7 @@ internal sealed class DisksPanel : Panel
         if (Ask.Confirm(owner, "Resize partition",
             [
                 $"Partition {p.Number} on disk {d.Number} will be resized to about {Words.Size(bytes)}.", d.Line, p.Line, "The partition will be resized. Do not switch the PC off while this runs. Back up first: a failed resize can lose files.",
-                .. StickLine(d, p), .. d.ForeignLines(p), BackupLine, $"Type \"{target}\" to confirm.",
+                .. StickLine(d, p), .. d.ForeignLines(p), BackupLine(d), $"Type \"{target}\" to confirm.",
             ], target, "Resize"))
             Do(d, p, "resize", $"Partition {p.Number} resized.", () => storage.Resize(d.Number, p.Number, bytes), "Resize partition " + p.Number);
     }

@@ -583,14 +583,15 @@ internal sealed class TestDiskForm : ToolForm, IPictures, ITdAsk
             c.Controls.Add(Row("save", $"The table as it was before is saved in {saved.Folder}.", w, Theme.TextDim));
             if (!saved.CanRestore) c.Controls.Add(Row("info", "The disk had no partition table before, so there is no old table to put back.", w, Theme.TextDim));
         }
-        if (n > 0)
+        if (n > 0 && td.Partial) c.Controls.Add(Row("warn", "The search was stopped early. Search again and let it finish before you write the table.", w, Theme.Amber));
+        else if (n > 0)
         {
             c.Controls.Add(Row("", $"{td.BackupLine} TestDisk then writes the table it found: {n} partition{s} back into it. The files are not touched.", w, Theme.TextDim));
             if (td.Dropped.Count is > 0 and var gone) c.Controls.Add(Row("warn", $"The new table would no longer hold {gone} partition(s) that are in it now; the confirm box names them.", w, Theme.Amber));
         }
         else if (done is null && saved is null) c.Controls.Add(Row("", td.MissingParts.Count > 0 ? "Nothing is ticked: tick a partition above to write it." : "Nothing to write yet.", w, Theme.TextDim));
         var buttons = ButtonRow();
-        var write = Button($"Write the ticked partition{s} to the disk ({n})", "write", n > 0 && !td.Busy, td.WriteTable);
+        var write = Button($"Write the ticked partition{s} to the disk ({n})", "write", n > 0 && !td.Busy && !td.Partial, td.WriteTable);
         if (write.Enabled) write.Edge = Theme.Amber;
         buttons.Controls.Add(write);
         buttons.Controls.Add(Button("Put the old table back", "undo", saved is { CanRestore: true } && !td.Busy, td.PutBack));

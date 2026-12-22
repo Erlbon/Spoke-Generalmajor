@@ -131,6 +131,10 @@ public static class PartBackup
         return false;
     }
 
+    /// <summary>The first folder that is not on this disk: a backup there could go with what it is a backup of. Empty when there is none.</summary>
+    public static string FolderFor(Disk d, IEnumerable<string> folders) =>
+        folders.FirstOrDefault(f => !d.Letters.Contains(f[..1], StringComparer.OrdinalIgnoreCase)) ?? "";
+
     public static Result Save(Target t, string outDir, string reason = "")
     {
         try

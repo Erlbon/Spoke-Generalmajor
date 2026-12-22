@@ -291,6 +291,14 @@ public sealed class EngineTests : IDisposable
     }
 
     [Fact]
+    public void A_table_backup_never_goes_onto_the_disk_that_is_changed()
+    {
+        var d = new Disk { Number = 2, Partitions = [new() { Number = 1, Letter = "E" }, new() { Number = 2, Letter = "F" }] };
+        Assert.Equal(@"G:\b", PartBackup.FolderFor(d, [@"E:\ianitorpe\partbackups", @"f:\b", @"G:\b"]));
+        Assert.Equal("", PartBackup.FolderFor(d, [@"E:\backups"]));
+    }
+
+    [Fact]
     public void A_saved_GPT_comes_back_byte_for_byte()
     {
         var bytes = Gpt(4 << 20);

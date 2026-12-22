@@ -334,7 +334,7 @@ internal sealed partial class EffigiForm
         if (step == "done" && NoBackText.Length > 0) c.Controls.Add(Dimmed(NoBackText));
         var row = ButtonRow(c);
         if (step == "done" && BackText.Length > 0) Put(row, Button(BackText, launch.From == "disk-general" ? "back" : "next", primary: true), GoBack);
-        if (step is "quiet" or "stopped") Put(row, Button(IsConvert ? "Convert again" : "Go on", "go", primary: true), StartJob);
+        if (step is "quiet" or "stopped") Put(row, Button(IsConvert ? "Convert again" : "Go on", "go", primary: true), () => StartJob(goingOn: true));
         void File_(string text, string path)
         {
             if (path.Length > 0 && File.Exists(path)) Put(row, Button(text, "log"), () => OpenFile(path));
