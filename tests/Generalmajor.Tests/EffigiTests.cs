@@ -1219,6 +1219,21 @@ public sealed partial class EffigiTests : IDisposable
         Assert.StartsWith("done: ", Run(new EffigiJob(Storage(), new() { Old = dLz4, NewImage = backLz4, Root = Path.Combine(dir, "c2"), Volumes = () => vols })));
         Same(raw, File.ReadAllBytes(backLz4));
 
+        // Damaged later: a byte that is stored as it is unpacks without an error, so only the checksum can tell.
+        var noise = new byte[1 << 20];
+        new Random(5).NextBytes(noise);
+        EffigiTools.PackLz4(s => s.Write(noise), noise.Length, lz4, "fast", default);
+        Assert.Equal(noise.Length, EffigiTools.PackedSize(lz4, "lz4"));
+        var packed = File.ReadAllBytes(lz4);
+        // The middle is a block's length; 100 further on is data.
+        foreach (var at in new[] { packed.Length / 2, packed.Length / 2 + 100 })
+        {
+            packed[at] ^= 1;
+            File.WriteAllBytes(lz4, packed);
+            Assert.ThrowsAny<IOException>(() => EffigiTools.PackedSize(lz4, "lz4"));
+            packed[at] ^= 1;
+        }
+
         // .img.bz2 -> .img
         var bz2 = Path.Combine(dir, "disk.img.bz2");
         using (var fs = File.Create(bz2))

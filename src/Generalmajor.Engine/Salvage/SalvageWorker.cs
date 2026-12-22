@@ -39,15 +39,18 @@ public sealed record ProbePart(int Number, long Offset, long Size, string? Type,
 /// <summary>What is on the disk now, as the worker read it from its first sectors.</summary>
 public sealed record SalvageProbe(string Error, IReadOnlyList<ProbePart> Parts)
 {
+    /// <summary>The bytes in one of the disk's sectors.</summary>
+    public int Sector { get; init; } = 512;
+
     public bool HasNtfs => Parts.Any(p => p.Fs == "NTFS");
 
     /// <summary>Where PhotoRec should dig: the biggest NTFS partition, else the biggest with anything on it.</summary>
     public ProbePart? Main => Parts.Where(p => p.Fs == "NTFS").MaxBy(p => p.Size)
         ?? Parts.Where(p => p.Fs != "empty" && p.Type?.Contains("reserved", StringComparison.OrdinalIgnoreCase) != true && p.Type?.Contains("EFI system", StringComparison.OrdinalIgnoreCase) != true).MaxBy(p => p.Size);
 
-    private sealed record Said(List<ProbePart>? Partitions);
+    private sealed record Said(List<ProbePart>? Partitions, int Sector = 512);
 
-    public static SalvageProbe Parse(string result) => JsonSerializer.Deserialize<Said>(result, WorkerStatus.Web)?.Partitions is { } p ? new("", p) : new("The disk could not be read: unknown", []);
+    public static SalvageProbe Parse(string result) => JsonSerializer.Deserialize<Said>(result, WorkerStatus.Web) is { Partitions: { } p } said ? new("", p) { Sector = said.Sector } : new("The disk could not be read: unknown", []);
 }
 
 public sealed record ScanResult(int Files, int Partitions, double? Seconds);
@@ -133,9 +136,9 @@ public sealed class SalvageJob
         process = Start(tools.Python, Arguments(tools.Worker, mode, patient, [.. rest, "--status", statusFile, "--stop", stopFile, "--log", Log]), work);
     }
 
-    /// <summary>A disk's size is told; a file's the worker sees itself.</summary>
+    /// <summary>A disk's size and sectors are told; a file's the worker sees itself.</summary>
     internal static IReadOnlyList<string> Arguments(string worker, string mode, SalvagePatient patient, IEnumerable<string> rest) =>
-        ["-I", worker, mode, patient.Source, .. patient.IsImage ? Array.Empty<string>() : ["--size", patient.Disk.Size.ToString(CultureInfo.InvariantCulture)], .. rest];
+        ["-I", worker, mode, patient.Source, .. patient.IsImage ? Array.Empty<string>() : ["--size", patient.Disk.Size.ToString(CultureInfo.InvariantCulture), "--sector", patient.Disk.SectorSize.ToString(CultureInfo.InvariantCulture)], .. rest];
 
     private static Process Start(string exe, IReadOnlyList<string> args, string dir) => Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = dir })!;
 

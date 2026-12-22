@@ -309,7 +309,7 @@ public sealed class SalvageTests : IDisposable
     [Fact]
     public void A_disks_size_is_told_and_a_files_is_not()
     {
-        Assert.Equal(["-I", "w.py", "scan", @"\\.\PhysicalDrive91", "--size", "68719476736", "--state", "s"], SalvageJob.Arguments("w.py", "scan", Real(), ["--state", "s"]));
+        Assert.Equal(["-I", "w.py", "scan", @"\\.\PhysicalDrive91", "--size", "68719476736", "--sector", "512", "--state", "s"], SalvageJob.Arguments("w.py", "scan", Real(), ["--state", "s"]));
         var p = SalvagePatient.OfFile(Write("my image.img", "x"), 100);
         Assert.Equal(["-I", "w.py", "probe", p.Source], SalvageJob.Arguments("w.py", "probe", p, []));
         Assert.Equal(("my_image", "image-my_image.img-1"), (p.ShortName, p.Id));
@@ -490,10 +490,13 @@ public sealed class SalvageTests : IDisposable
     [InlineData("stopped", true, false, "")]
     [InlineData("nospace", false, true, "")]
     [InlineData("noaccess", false, false, "PhotoRec could not write in")]
+    [InlineData("running", false, false, "PhotoRec ended before it was finished")]
     public void Its_last_word_ends_the_run(string state, bool stopped, bool full, string error)
     {
         Write("photorec-status.txt", $"PHOTOREC-STATUS 1 state={state} phase=end pass=1 sector=250 total=1000 files=3 elapsed=5 dest=x\n");
         var j = Dig();
+        // One that dies has no last word: its folder must stay still.
+        for (var i = 0; i < 3 && state == "running"; i++) Assert.False(j.Update());
         Assert.True(j.Update());
         var r = j.Result();
         Assert.Equal((3, true, stopped, full), (j.Found, j.Patched, r.Stopped, r.Full));
@@ -505,6 +508,7 @@ public sealed class SalvageTests : IDisposable
     [InlineData("Syntax error in command line", "PhotoRec did not accept its settings")]
     [InlineData("Unable to open file or device x", "PhotoRec could not open the disk")]
     [InlineData("No harddisk found", "PhotoRec could not open the disk")]
+    [InlineData("Pass 1", "PhotoRec ended before it was finished")]
     public void Its_log_tells_what_went_wrong(string log, string error)
     {
         var j = Dig();
@@ -518,6 +522,90 @@ public sealed class SalvageTests : IDisposable
         var j = Dig();
         Write(@"out\photorec.log", "Cannot create file x: No space left on device");
         Assert.True(j.Result().Full);
+        Write(@"out\photorec.log", "PhotoRec exited normally.");
+        Assert.Equal("", j.Result().Error);
+    }
+
+    /// <summary>The real worker on the real Python, where the tools are (see EffigiKindsTests.cs).</summary>
+    private string Python(string script, params string[] args)
+    {
+        var exe = Path.Combine(EffigiTests.tools, @"python\python.exe");
+        if (!File.Exists(exe)) { Assert.Null(EffigiTests.named); return ""; }
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, ["-I", "-B", Write("test.py", script), Path.Combine(EffigiTests.tools, "recuperabit"), .. args]) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
+        var err = p.StandardError.ReadToEndAsync();
+        var said = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        Assert.True(p.ExitCode == 0, err.Result);
+        return said;
+    }
+
+    [Fact]
+    public void With_the_programs_a_restored_file_with_unreadable_parts_is_called_damaged()
+    {
+        File.WriteAllBytes(Path.Combine(dir, "disk.img"), Enumerable.Repeat((byte)7, 32768).ToArray());
+        Write("select.txt", "0\t1\n0\t2\n");
+        // Two files of 12 KB, one after the other; the second one's middle block cannot be read.
+        var said = Python("""
+            import json, os, sys
+            from types import SimpleNamespace as Any
+            sys.path.insert(0, sys.argv[1])
+            import ianitor_unformat as w
+            os.chdir(sys.argv[2])
+            class Raw:
+                def __init__(self, f): self.f = f
+                def seek(self, *a): return self.f.seek(*a)
+                def read(self, n):
+                    if self.f.tell() <= 16384 < self.f.tell() + n: raise OSError("CRC")
+                    return self.f.read(n)
+                def close(self): self.f.close()
+            src = w.AlignedSource("disk.img")
+            src.raw = Raw(src.raw)
+            class File:
+                parent, size, is_directory = None, 12288, False
+                def __init__(self, index, name): self.index, self.name = index, name
+                def get_mac(self): return None, None, None
+                def get_content(self, part):
+                    for i in range(3):
+                        src.seek(12288 * (self.index - 1) + 4096 * i)
+                        yield src.read(4096)
+            files = {1: File(1, "good.txt"), 2: File(2, "bad.txt")}
+            part = Any(offset=0, root_id=5, lost=Any(index=-1, children=[]), get=files.get)
+            w.load_state = lambda path: {"done": True}
+            w.new_scanner = lambda *a: None
+            w.get_parts = lambda *a: {0: part}
+            out = w.Out("status.json")
+            w.cmd_restore(src, out, "", "select.txt", "out", "report.txt")
+            """, dir);
+        if (said.Length == 0) return;
+        var s = WorkerStatus.Read(Path.Combine(dir, "status.json"))!;
+        Assert.Equal(("done", 2, 1), (s.State, s.Restore!.Restored, s.Restore.Damaged));
+        Assert.Contains("RESTORED BUT MAY BE DAMAGED (1):\r\n  bad.txt: parts could not be read", File.ReadAllText(Path.Combine(dir, "report.txt")));
+    }
+
+    [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "4096")]
+    public void With_the_programs_a_disk_with_4096_byte_sectors_shows_its_partitions_and_is_not_scanned(bool gpt, string told)
+    {
+        var b = new byte[1 << 20];
+        (b[510], b[511], b[450]) = (0x55, 0xAA, (byte)(gpt ? 0xEE : 7));
+        (b[454], b[458]) = (64, 100);
+        "EFI PART"u8.CopyTo(b.AsSpan(4096));
+        (b[4096 + 72], b[4096 + 80], b[4096 + 84]) = (2, 4, 128);
+        (b[8192], b[8192 + 32], b[8192 + 40]) = (1, 64, 163);
+        if (!gpt) b.AsSpan(4096, 8192).Clear();
+        "NTFS    "u8.CopyTo(b.AsSpan(64 * 4096 + 3));
+        File.WriteAllBytes(Path.Combine(dir, "disk.img"), b);
+        var said = Python("""
+            import json, sys
+            sys.path.insert(0, sys.argv[1])
+            import ianitor_unformat as w
+            print(json.dumps(w.probe(w.AlignedSource(sys.argv[2]), int(sys.argv[3] or 512))))
+            """, Path.Combine(dir, "disk.img"), told);
+        if (said.Length == 0) return;
+        var probe = SalvageProbe.Parse(said);
+        Assert.Equal((64L * 4096, 100L * 4096, "NTFS"), Assert.Single(probe.Parts) is var p ? (p.Offset, p.Size, p.Fs) : default);
+        Assert.StartsWith("This disk has 4096-byte sectors", Real().Gate(true, probe, true, true));
     }
 
     [Fact]

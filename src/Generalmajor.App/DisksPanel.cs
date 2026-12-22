@@ -41,7 +41,7 @@ internal sealed class DisksPanel : Panel
     private Change? change;
     private DateTime lastRead = DateTime.Now;
     private string signature = "", pending = "", backupDir = "", lastLog = "", infoRole = "";
-    private int tick;
+    private int tick, reads;
     private Chkdsk? chk;
     private (int Disk, int Count, Label? Line) egg = (-1, 0, null);
 
@@ -63,7 +63,7 @@ internal sealed class DisksPanel : Panel
         admin = storage.IsTest || Pc.IsAdmin;
         isPe = storage.IsTest || Pc.IsPe;
         changes = new(storage, BackUpTable);
-        Read();
+        Take(Look());
         if (disk >= 0)
         {
             hand = HandOff.Resolve(disks, disk, key, from, "use", d => d.NoMedia ? Words.Why("nomedia") : "");
@@ -95,7 +95,7 @@ internal sealed class DisksPanel : Panel
         var save = new RoundButton("Save report...", 130, 28, "save");
         var refresh = new RoundButton("Refresh", 100, 28, "recover");
         save.Click += (_, _) => Save();
-        refresh.Click += (_, _) => { storage.Rescan(); Reload("Refreshed."); };
+        refresh.Click += async (_, _) => { Say("Reading the disks..."); await Reload("Refreshed.", rescan: true); };
         buttons.Controls.AddRange(save, refresh);
         if (!admin)
         {
@@ -166,21 +166,39 @@ internal sealed class DisksPanel : Panel
 
     // ---------------------------------------------------------------- reading
 
-    private void Read()
+    private sealed record Seen(DateTime At, IReadOnlyList<Disk> Disks, Stick Stick, string Signature);
+
+    private Seen Look()
     {
         var at = DateTime.Now;
-        disks = storage.Read();
-        lastRead = at;
-        stick = Stick.Find(storage, disks);
-        signature = storage.Signature();
+        var all = storage.Read();
+        if (!storage.IsTest) all = all.Select(d => d with { WindowsLine = Pc.WindowsLine(d) }).ToList();
+        return new(at, all, Stick.Find(storage, all), storage.Signature());
     }
 
+    private void Take(Seen s) => (lastRead, disks, stick, signature) = (s.At, s.Disks, s.Stick, s.Signature);
+
     /// <summary>Reads the disks again. The chosen disk stays chosen, also under a new number.</summary>
-    public void Reload(string why = "", bool announce = false)
+    private async Task Reload(string why = "", bool announce = false, bool rescan = false)
     {
         announce |= why.Length > 0;
+        // Off the window's thread: a slow or failing disk can take long to answer.
+        var mine = ++reads;
+        looking = true;
+        Seen seen;
+        try
+        {
+            seen = await Task.Run(() =>
+            {
+                if (rescan) storage.Rescan();
+                return Look();
+            });
+        }
+        finally { if (mine == reads) looking = false; }
+        // A later look has the last word.
+        if (IsDisposed || mine != reads) return;
         var before = disks;
-        Read();
+        Take(seen);
         if (announce && hand.State != "none") hand = new(-1, "none");
         if (selDisk is { } n)
         {
@@ -254,9 +272,9 @@ internal sealed class DisksPanel : Panel
         {
             var why = pending;
             pending = "";
-            Reload(why);
+            await Reload(why);
         }
-        else if (changed) Reload(announce: true);
+        else if (changed) await Reload(announce: true);
     }
 
     // ---------------------------------------------------------------- the cards
@@ -296,7 +314,7 @@ internal sealed class DisksPanel : Panel
         var card = new DiskCard(d, cardWidth, new()
         {
             KindLine = $"{d.Kind.Label}   {(d.Style.Length > 0 ? d.Style : "no table")}   health: {d.Health}" + (flags.Count > 0 ? $"   [{string.Join(", ", flags)}]" : ""),
-            Warn = warn, Why = why, WindowsLine = storage.IsTest ? d.WindowsLine : Pc.WindowsLine(d), Strip = map, Accent = Theme.Gold, Chosen = why.Length == 0 && WholeChosen(d.Number),
+            Warn = warn, Why = why, WindowsLine = d.WindowsLine, Strip = map, Accent = Theme.Gold, Chosen = why.Length == 0 && WholeChosen(d.Number),
             Click = () =>
             {
                 if (cardRight) { cardRight = false; return; }
@@ -648,7 +666,7 @@ internal sealed class DisksPanel : Panel
         {
             if (dropPart) selPart = null;
             Say(okText?.Invoke() is { Length: > 0 } better ? better : r.Text, true);
-            Reload();
+            await Reload();
         }
         else Say(okText is null ? r.Text : Regex.Replace(r.Text, "^Failed: ", ""), false);
     }
@@ -780,7 +798,7 @@ internal sealed class DisksPanel : Panel
         var target = p.Letter.Length > 0 ? p.Letter : at.ToString(CultureInfo.InvariantCulture);
         if (p.Letter.Length > 0 && p.FileSystem.Length > 0 && p.Letter != "X")
         {
-            Button("Check disk", "check", () => { if (MayChange()) StartChkdsk(p.Letter); });
+            Button("Check disk", "check", () => { if (MayChange()) StartChkdsk(d, p, false); });
             Button("Repair disk...", "wrench", () =>
             {
                 if (!MayChange(d) || !Ask.Confirm(owner, "Repair file system",
@@ -788,8 +806,7 @@ internal sealed class DisksPanel : Panel
                         $"chkdsk will REPAIR {p.Letter}: (chkdsk /f /x).", "The volume is taken offline while it runs; programs using it lose access.",
                         "Repairs can move damaged files into FOUND.000. Copy anything precious off first if the disk is failing.", $"Type \"{p.Letter}\" to confirm.",
                     ], p.Letter, "Repair")) return;
-                if (!storage.IsTest && changes.Same(d, p) is { Length: > 0 } stop) { Say(stop, false); return; }
-                StartChkdsk(p.Letter, d);
+                StartChkdsk(d, p, true);
             }, why: why);
         }
         if (p.Letter.Length > 0)
@@ -819,8 +836,8 @@ internal sealed class DisksPanel : Panel
         if (d.Style == "MBR" && !p.IsActive)
             Button("Set active", "flag", () =>
             {
-                if (MayChange(d) && Ask.Confirm(owner, "Set partition active", [$"Partition {at} on disk {n} will be marked active.", "On an MBR boot disk the BIOS boots the active partition."]))
-                    Do(d, p, "active", $"Partition {at} set active.", () => storage.SetActive(n, at));
+                if (MayChange(d) && Ask.Confirm(owner, "Set partition active", [$"Partition {at} on disk {n} will be marked active.", "On an MBR boot disk the BIOS boots the active partition.", BackupLine(d)]))
+                    Do(d, p, "active", $"Partition {at} set active.", () => storage.SetActive(n, at), $"Set partition {at} active");
             }, why: why);
         Button("Delete...", "delete", () =>
         {
@@ -852,10 +869,16 @@ internal sealed class DisksPanel : Panel
             Do(d, p, "format", $"Formatted {what} as {fs}.", () => storage.Format(d.Number, p.Number, fs == "EXFAT" ? "exFAT" : fs, label));
     }
 
-    private void ResizePartition(Disk d, Partition p, string target)
+    private async void ResizePartition(Disk d, Partition p, string target)
     {
         if (!MayChange(d)) return;
-        var limits = storage.SupportedSize(d.Number, p.Number);
+        Say("Asking Windows how small and how large this partition can be...");
+        actions.Enabled = false;
+        (long Min, long Max)? limits;
+        try { limits = await Task.Run(() => storage.SupportedSize(d.Number, p.Number)); }
+        finally { actions.Enabled = true; }
+        if (IsDisposed || Busy) return;
+        Say("");
         var range = limits is { } r ? $" Smallest possible: {Words.Size(r.Min)}, largest: {Words.Size(r.Max)}." : "";
         if (Ask.Text(owner, "Resize partition", $"New size in GB for partition {p.Number} (now {Words.Size(p.Size)}).{range}") is not { Length: > 0 } v) return;
         // A comma or a dot, whatever this PC uses.
@@ -878,21 +901,21 @@ internal sealed class DisksPanel : Panel
 
     // ---------------------------------------------------------------- chkdsk
 
-    /// <param name="repair">The disk, for a repair.</param>
-    private void StartChkdsk(string letter, Disk? repair = null)
+    private void StartChkdsk(Disk d, Partition p, bool repair)
     {
         if (chk is not null) { Say("A disk check is already running. Wait for it to finish.", false); return; }
         if (storage.IsTest) { Say("Test disks: nothing was checked.", false); return; }
-        try { chk = Chkdsk.Run(letter, repair is not null, Pc.LogDir); }
+        if (changes.Same(d, p) is { Length: > 0 } stop) { Say(stop, false); return; }
+        try { chk = Chkdsk.Run(p.Letter, repair, Pc.LogDir); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { Say("Could not start chkdsk: " + e.Message, false); return; }
-        if (repair is not null)
+        if (repair)
         {
             // The note goes with chkdsk itself, which carries on when this window closes.
-            try { InUse.Set("disk-general", repair, Words.Doing("chkdsk"), true, chk.Process.Id); chk.NotedDisk = repair.Number; } catch (IOException) { }
+            try { InUse.Set("disk-general", d, Words.Doing("chkdsk"), true, chk.Process.Id); chk.NotedDisk = d.Number; } catch (IOException) { }
         }
         lastLog = chk.Log;
         runNote.Text = chk.Repair ? "A repair cannot be stopped safely: let it finish, and do not switch the PC off. You can close this window; chkdsk carries on and still writes its log." : "Read-only: nothing on the disk is changed. You can stop it at any time.";
-        (runText.Text, runText.ForeColor) = ($"chkdsk {letter}: starting...", Theme.Text);
+        (runText.Text, runText.ForeColor) = ($"chkdsk {p.Letter}: starting...", Theme.Text);
         percent = 0;
         runBar.Invalidate();
         (runStop.Visible, runLog.Visible, run.Visible) = (!chk.Repair, false, true);

@@ -53,7 +53,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
     private IReadOnlyList<TdPart> planned = [];
     private TdBoot? rebuild;
     private TdMft? repair;
-    private string folder = "", guidNote = "";
+    private string folder = "", guidNote = "", unsure = "";
     private (string Dest, bool Deleted) copying;
     private bool wentOffline;
 
@@ -633,7 +633,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
                 ForgetLooks();
                 var boot = Boot(part!);
                 Done = boot is { First: "ok", Backup: "ok" } && TdBoot.Read(run.Log, Sector).Written ? new(true, $"Boot sector rebuilt and read back: it and its backup copy are sound now ({rebuild!.Text.TrimEnd('.')}). The old ones are saved in {folder}.")
-                    : new(false, $"The boot sector was not rebuilt: {(why.Length > 0 ? why : boot.First != "ok" ? $"it is still not sound ({boot.Why})." : "TestDisk did not say it wrote one.")} The old ones are saved in {folder}. Use the full TestDisk.");
+                    : new(false, $"The boot sector was not rebuilt: {(boot.First != "ok" ? $"it is still not sound ({boot.Why})." : boot.Backup != "ok" ? "its backup copy is still not sound." : "TestDisk did not say it wrote one.")} {(why.Length > 0 ? why + " " : "")}The old ones are saved in {folder}. Use the full TestDisk.");
                 Start("quick");
                 break;
             case "mftdry":
@@ -641,7 +641,9 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
                 break;
             case "mftfix":
                 ForgetLooks();
-                var (ok, text) = MftMended(repair!, state == "done" ? TdMft.Read(run.Log) : new("failed", Said: "TestDisk took too long and was stopped."), TdSectors.MftDiffers(Target, part!.Start, part.Size), folder);
+                var ran = TdMft.Read(run.Log);
+                if (why.Length > 0 && ran.Kind is not ("fixed-mft" or "fixed-mirror")) ran = new("unsure", Said: why);
+                var (ok, text) = MftMended(repair!, ran, TdSectors.MftDiffers(Target, part!.Start, part.Size), folder);
                 if (ok) { Done = new(true, text); Say(""); }
                 else Say(text, true);
                 break;
@@ -659,29 +661,33 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
 
     private void Wrote(TdLog log, string why)
     {
-        var ok = log.Wrote && why.Length == 0;
-        guidNote = "";
-        if (ok && Table == "gpt")
+        (guidNote, unsure) = ("", why);
+        if (!log.Wrote && why.Length == 0) { Done = new(false, "The table was not written."); return; }
+        if (log.Wrote && Table == "gpt")
         {
             var g = Noted(Cur!, Words.Doing("writetable"), () => TdSectors.FreshGuid(door, Cur!, Backup?.Folder ?? ""));
             if (g.Changed || !g.Ok) guidNote = " " + g.Message;
         }
-        Done = new(ok, ok ? "TestDisk wrote the table. Reading the disk again to check it." : "The table was not written. " + why);
-        if (ok && Start("quick")) Step = "verify";
+        // TestDisk may have been cut off before, during or after the writing: only the disk can tell.
+        Done = why.Length == 0 ? new(true, "TestDisk wrote the table. Reading the disk again to check it.") : new(false, "It is not sure whether the table was written. Reading the disk again to see. " + why);
+        if (Start("quick")) Step = "verify";
     }
 
     private void Verified(TdLog log, string why, int seconds)
     {
-        if (why.Length > 0) { Done = new(false, "TestDisk wrote the table, but the disk could not be read again to check it. " + why); return; }
+        if (why.Length > 0) { Done = new(false, (unsure.Length > 0 ? $"It is not sure whether the table was written ({unsure.TrimEnd('.')}), and" : "TestDisk wrote the table, but") + " the disk could not be read again to check it. " + why); return; }
         (Result, Kind, Seconds) = (log, "quick", seconds);
         var lost = TdTable.NotIn(planned, log.Current).Count;
-        Done = lost > 0 ? new(false, $"TestDisk wrote a table, but read again it does not hold every partition it was to write ({lost} missing). You can put the old table back.{guidNote}")
+        Done = unsure.Length > 0 ? new(lost == 0, (lost > 0 ? $"The table was not written, or only in part: read again, it does not hold every partition it was to write ({lost} missing). If the disk's table is not as it was before, you can put the old one back. "
+                : "Read again, the partition table holds every partition TestDisk was to write, though TestDisk did not end as it should. Check that Windows sees them; if not, you can put the old table back. ") + unsure + guidNote)
+            : lost > 0 ? new(false, $"TestDisk wrote a table, but read again it does not hold every partition it was to write ({lost} missing). You can put the old table back.{guidNote}")
             : new(true, "Written and read back: the partition table now holds every partition TestDisk found. Restart the PC from its own disk to check that Windows sees them." + guidNote);
     }
 
     /// <summary>The repair that ran must be the one that was shown, and the two copies must now be the same.</summary>
     internal static (bool Ok, string Text) MftMended(TdMft shown, TdMft ran, bool? differs, string saved)
     {
+        if (ran.Kind == "unsure") return (false, $"It is not sure whether the MFT was mended: {ran.Said.TrimEnd('.')}. Read again, the MFT and its mirror copy {(differs == false ? "are the same" : "differ")}. The old ones are saved in {saved}.");
         if (ran.Kind is not ("fixed-mft" or "fixed-mirror")) return (false, $"The MFT was not mended: {(ran.Said.Length > 0 ? ran.Said.TrimEnd('.') : "TestDisk did not say it fixed anything")}. The old MFT and mirror are saved in {saved}.");
         if (ran.Kind != (shown.Kind == "fix-mirror" ? "fixed-mirror" : "fixed-mft")) return (false, $"TestDisk made a different repair than the one shown; the old MFT and mirror are saved in {saved}.");
         return differs == false ? (true, $"MFT mended and read back OK: the MFT and its mirror copy are the same now. The old ones are saved in {saved}.")

@@ -8,5 +8,6 @@ engine\   RecuperaBit 1.1.6 by Andrea Lazzarotto, https://github.com/Lazza/Recup
 ianitor_unformat.py
           Ianitor's own worker: imports the engine and drives it for the "Salvage (recover formatted disk)" window
           (X:\Windows\Web\Ianitor\ianitor-unformat.ps1). Because it imports GPL-3 code it is GPL-3.0-or-later too.
+          Changed in Generalmajor on 23 Dec 2026; the top of the file says what is different from Ianitor's copy.
 
 It runs on PEroxide's embeddable Python (\ianitorpe\peroxide\engine\python.exe). Nothing is installed.

@@ -55,6 +55,7 @@ internal sealed class ViperForm : ToolForm, IPictures
 
     // Opened with --disk N. Chosen only means "shown on its own". A refused or changed disk is never chosen, but its greyed card is the one shown.
     private bool firstRead = true;
+    private bool making;
     private int chosen = -1, fold = -1;
     private string foldKey = "", changedWhy = "";
 
@@ -420,10 +421,22 @@ internal sealed class ViperForm : ToolForm, IPictures
         stop.Visible = now.CanStop;
     }
 
+    /// <summary>While a question is open no STOP button can be pressed, so nothing may count down behind it.</summary>
+    private bool Question(string title, string[] lines, string ok, string cancel = "Cancel")
+    {
+        foreach (var s in cards.Values.Where(s => s.Mode == Mode.Countdown).ToList())
+        {
+            s.Consent.Stop();
+            s.Note = "The countdown was stopped because a question was opened: its STOP button could not be pressed. Nothing was written.";
+            Show(s, Mode.Idle);
+        }
+        return ViperMake.Question(this, title, lines, ok, cancel);
+    }
+
     private void StopWipe(State s)
     {
         if (s.Mode != Mode.Running) return;
-        if (!ViperMake.Question(this, "Stop the wipe", [$"Stop wiping disk {s.Number}?", "The disk will be partly overwritten and its files are probably damaged. It is NOT wiped: start again to finish. The certificate says so."], "Stop the wipe", "Keep wiping")) return;
+        if (!Question("Stop the wipe", [$"Stop wiping disk {s.Number}?", "The disk will be partly overwritten and its files are probably damaged. It is NOT wiped: start again to finish. The certificate says so."], "Stop the wipe", "Keep wiping")) return;
         s.Wipe?.Stop();
         if (s.Phase is { } p) p.Text = "Stopping at the next block...";
     }
@@ -454,14 +467,20 @@ internal sealed class ViperForm : ToolForm, IPictures
         catch (System.ComponentModel.Win32Exception e) { Say("Could not open the certificate: " + e.Message, Theme.Bad); }
     }
 
-    private void Usable(State s)
+    private async void Usable(State s)
     {
-        if (!ViperMake.Question(this, "Make it usable", [$"Disk {s.Number} will be set up as one empty NTFS partition named \"Wiped {DateTime.Now:yyyy-MM-dd}\" (GPT partition table).", "The disk is already wiped, so nothing more is lost."], "Make it usable")) return;
+        if (!Question("Make it usable", [$"Disk {s.Number} will be set up as one empty NTFS partition named \"Wiped {DateTime.Now:yyyy-MM-dd}\" (GPT partition table).", "The disk is already wiped, so nothing more is lost."], "Make it usable")) return;
         if (s.Wipe is null) return;
-        var (ok, text) = s.Wipe.MakeUsable();
+        (bool Ok, string Text) made;
+        (root.Enabled, making) = (false, true);
+        Say($"Making disk {s.Number} usable...");
+        try { made = await Task.Run(s.Wipe.MakeUsable); }
+        finally { (root.Enabled, making) = (true, false); }
+        var (ok, text) = made;
         if (!ok) { Say(text, Theme.Bad); return; }
         s.Note = text;
         Show(s, Mode.Finished);
+        Say("");
     }
 
     private void Unhide(State s)
@@ -505,6 +524,7 @@ internal sealed class ViperForm : ToolForm, IPictures
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (making) { e.Cancel = true; return; }
         // Closing during a countdown never starts that wipe.
         foreach (var s in cards.Values.Where(s => s.Mode == Mode.Countdown && !OffScreen).ToList())
         {

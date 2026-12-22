@@ -11,8 +11,8 @@ namespace Generalmajor.Tests;
 // Where they are not found, the tests that need them fail if the variable is set (a release sets it), and else pass without having tested anything.
 public sealed partial class EffigiTests
 {
-    private static readonly string? named = Environment.GetEnvironmentVariable("GENERALMAJOR_TOOLS");
-    private static readonly string tools = named ?? Up(AppContext.BaseDirectory);
+    internal static readonly string? named = Environment.GetEnvironmentVariable("GENERALMAJOR_TOOLS");
+    internal static readonly string tools = named ?? Up(AppContext.BaseDirectory);
     private static readonly string none = EffigiTools.Folder;
 
     private static string Up(string? at)

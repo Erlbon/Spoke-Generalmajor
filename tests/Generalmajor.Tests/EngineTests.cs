@@ -107,6 +107,7 @@ public sealed class EngineTests : IDisposable
         [
             Sample with { UniqueId = "other" }, Sample with { Size = 1 }, Sample with { Name = "other" }, Sample with { Serial = "OTHER99" }, Sample with { Number = 8 }, Sample with { Partitions = [] },
             Sample with { Partitions = [Sample.Partitions[0] with { Offset = 5 }] }, Sample with { Partitions = [Sample.Partitions[0] with { Size = 5 }] },
+            Sample with { Partitions = [Sample.Partitions[0] with { Letter = "R" }] },
         ];
         foreach (var other in others)
         {
@@ -356,6 +357,42 @@ public sealed class EngineTests : IDisposable
         File.WriteAllBytes(f, hurt);
         Assert.True(PartBackup.Restore(saved.Folder, t).Ok);
         Assert.Equal(b, File.ReadAllBytes(f));
+    }
+
+    [Fact]
+    public void An_old_GPT_is_not_taken_for_the_table_of_an_MBR_disk()
+    {
+        // The disk was GPT once; its MBR now has a partition that reaches over the old GPT at the end.
+        var b = Gpt(4 << 20);
+        b[450] = 7;
+        var f = Image(b);
+        var t = PartBackup.Target.Image(f);
+        var saved = PartBackup.Save(t, Path.Combine(dir, "b"));
+        Assert.Equal("MBR", saved.Style);
+        var now = b.ToArray();
+        now[446 + 8] = 99;
+        now.AsSpan(now.Length - 20000).Fill(5);
+        File.WriteAllBytes(f, now);
+        Assert.True(PartBackup.Restore(saved.Folder, t).Ok);
+        b.AsSpan(0, 512).CopyTo(now);
+        Assert.Equal(now, File.ReadAllBytes(f));
+
+        // A backup from before this was known.
+        var info = Path.Combine(saved.Folder, "info.json");
+        File.WriteAllText(info, File.ReadAllText(info).Replace("\"Style\": \"MBR\"", "\"Style\": \"GPT\""));
+        Assert.Contains("Nothing written", PartBackup.Restore(saved.Folder, t).Message);
+    }
+
+    [Fact]
+    public void The_registry_file_of_another_Windows_is_copied_with_its_logs()
+    {
+        var config = Directory.CreateDirectory(Path.Combine(dir, "config")).FullName;
+        var to = Directory.CreateDirectory(Path.Combine(dir, "to")).FullName;
+        Assert.False(OfflineHive.CopyTo(to, config));
+        File.WriteAllText(Path.Combine(config, "SYSTEM"), "hive");
+        File.WriteAllText(Path.Combine(config, "SYSTEM.LOG1"), "log");
+        Assert.True(OfflineHive.CopyTo(to, config));
+        Assert.Equal(["SYSTEM", "SYSTEM.LOG1"], Directory.GetFiles(to).Select(Path.GetFileName).Order());
     }
 
     [Fact]

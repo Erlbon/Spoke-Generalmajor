@@ -308,6 +308,7 @@ public sealed class TestDiskTests : IDisposable
     [InlineData("fixed-mirror", null, false, "the two copies still differ")]
     [InlineData("fixed-mft", false, false, "TestDisk made a different repair than the one shown")]
     [InlineData("failed", false, false, "The MFT was not mended")]
+    [InlineData("unsure", true, false, "It is not sure whether the MFT was mended")]
     public void The_MFT_is_mended_only_as_it_was_shown(string ran, bool? differs, bool ok, string said)
     {
         var (good, text) = TdSession.MftMended(new("fix-mirror"), new(ran), differs, @"Z:\saved");
@@ -761,6 +762,23 @@ public sealed class TestDiskTests : IDisposable
         Wait(s);
         Assert.Equal(old, File.ReadAllBytes(file));
         Assert.Null(s.Backup);
+    }
+
+    [Theory]
+    [InlineData(true, true, "Read again, the partition table holds every partition")]
+    [InlineData(false, false, "The table was not written, or only in part")]
+    public void When_TestDisk_breaks_off_a_write_the_disk_tells_what_became_of_it(bool wrote, bool ok, string said)
+    {
+        var s = Session(Pretend(Image("d.img")), TestDisk(Lost, wrote ? Written.Replace(End, "") : "Partition table type: EFI GPT\n"));
+        s.Search();
+        Wait(s);
+        s.WriteTable();
+        if (wrote) Answer(Whole);
+        Wait(s);
+        Assert.Equal(ok, s.Done!.Ok);
+        Assert.StartsWith(said, s.Done.Text);
+        Assert.Contains("TestDisk did not finish as expected", s.Done.Text);
+        Assert.True(s.Backup!.CanRestore);
     }
 
     [Fact]

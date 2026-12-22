@@ -174,6 +174,9 @@ public sealed class SalvagePhotoRec
         try { if (File.Exists(log)) said = File.ReadAllText(log); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         if (said.Contains("Syntax error in command line", StringComparison.OrdinalIgnoreCase)) return r with { Error = $"PhotoRec did not accept its settings (see {log}). Nothing was searched." };
         if (Regex.IsMatch(said, "Unable to open|No harddisk found", RegexOptions.IgnoreCase)) return r with { Error = $"PhotoRec could not open the disk (see {log})." };
-        return last is null && Regex.IsMatch(said, "Cannot create file|No space left", RegexOptions.IgnoreCase) ? r with { Full = true } : r;
+        if (last is null && Regex.IsMatch(said, "Cannot create file|No space left", RegexOptions.IgnoreCase)) return r with { Full = true };
+        // Each build has its own last word.
+        var ended = last is { State: not "running" } || last is null && said.Contains("PhotoRec exited normally", StringComparison.Ordinal);
+        return ended || Stopped ? r : r with { Error = $"PhotoRec ended before it was finished, so part of the disk was not searched (see {log})." };
     }
 }

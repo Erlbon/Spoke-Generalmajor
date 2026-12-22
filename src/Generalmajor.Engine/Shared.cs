@@ -70,7 +70,7 @@ public static class Pc
     }
 }
 
-/// <summary>The computer name of a Windows that is not running, read once from its own files.</summary>
+/// <summary>The computer name of a Windows that is not running, read once from a copy of its registry file: Windows may write to a registry file it loads.</summary>
 internal static class OfflineHive
 {
     private static readonly Dictionary<string, string> names = [];
@@ -78,15 +78,35 @@ internal static class OfflineHive
     public static string ComputerName(string letter)
     {
         if (!Pc.IsAdmin) return "";
-        if (names.TryGetValue(letter, out var known)) return known;
-        var key = @"HKLM\GeneralmajorDS" + letter;
-        var name = "";
-        if (Run($"load {key} \"{letter}:\\Windows\\System32\\config\\SYSTEM\"", out _))
+        lock (names)
         {
-            if (Run($@"query {key}\ControlSet001\Control\ComputerName\ComputerName /v ComputerName", out var said)) name = Regex.Match(said, @"ComputerName\s+REG_SZ\s+(\S.*)").Groups[1].Value.Trim();
-            Run("unload " + key, out _);
+            if (names.TryGetValue(letter, out var known)) return known;
+            var key = @"HKLM\GeneralmajorDS" + letter;
+            var name = "";
+            var dir = Directory.CreateTempSubdirectory("generalmajor-hive").FullName;
+            try
+            {
+                if (CopyTo(dir, letter + @":\Windows\System32\config") && Run($"load {key} \"{dir}\\SYSTEM\"", out _))
+                {
+                    if (Run($@"query {key}\ControlSet001\Control\ComputerName\ComputerName /v ComputerName", out var said)) name = Regex.Match(said, @"ComputerName\s+REG_SZ\s+(\S.*)").Groups[1].Value.Trim();
+                    Run("unload " + key, out _);
+                }
+            }
+            finally { try { Directory.Delete(dir, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+            return names[letter] = name;
         }
-        return names[letter] = name;
+    }
+
+    /// <summary>With its logs: a Windows that was not shut down cleanly has its last changes there.</summary>
+    internal static bool CopyTo(string dir, string config)
+    {
+        try
+        {
+            foreach (var f in new[] { "SYSTEM", "SYSTEM.LOG1", "SYSTEM.LOG2" })
+                if (f == "SYSTEM" || File.Exists(Path.Combine(config, f))) File.Copy(Path.Combine(config, f), Path.Combine(dir, f));
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     private static bool Run(string args, out string said)
@@ -380,9 +400,9 @@ public sealed class Changes(IStorage storage, Func<Disk, string, (bool Go, strin
     /// <summary>The disk and partition as they were when they were clicked, looked at again right before a change.</summary>
     public string Same(Disk disk, Partition? part)
     {
-        var stop = $"Disk {disk.Number} changed since this window read it (was a disk plugged in or out?). Nothing was done. Press Refresh.";
+        var stop = $"Disk {disk.Number} changed since this window read it (was a disk plugged in or out, or a drive letter changed?). Nothing was done. Press Refresh.";
         if (storage.Again(disk.Number) is not { } d || d.UniqueId != disk.UniqueId || d.Size != disk.Size || d.Name != disk.Name || d.Serial.Trim() != disk.Serial.Trim()) return stop;
-        if (part is not null && (d.Partitions.FirstOrDefault(p => p.Number == part.Number) is not { } now || now.Offset != part.Offset || now.Size != part.Size)) return stop;
+        if (part is not null && (d.Partitions.FirstOrDefault(p => p.Number == part.Number) is not { } now || now.Offset != part.Offset || now.Size != part.Size || now.Letter != part.Letter)) return stop;
         return "";
     }
 
