@@ -8,10 +8,11 @@ namespace Generalmajor.Tests;
 
 // Images of other kinds, made and read by the real qemu-img, zstd, xz and libewf's programs. They are looked for in the folder that the
 // environment variable GENERALMAJOR_TOOLS names, else in publish\tools of this solution ("dotnet publish" puts them there).
-// Where they are not found, the tests that need them pass without having tested anything.
+// Where they are not found, the tests that need them fail if the variable is set (a release sets it), and else pass without having tested anything.
 public sealed partial class EffigiTests
 {
-    private static readonly string tools = Environment.GetEnvironmentVariable("GENERALMAJOR_TOOLS") ?? Up(AppContext.BaseDirectory);
+    private static readonly string? named = Environment.GetEnvironmentVariable("GENERALMAJOR_TOOLS");
+    private static readonly string tools = named ?? Up(AppContext.BaseDirectory);
     private static readonly string none = EffigiTools.Folder;
 
     private static string Up(string? at)
@@ -23,7 +24,9 @@ public sealed partial class EffigiTests
     private static bool WithTools()
     {
         EffigiTools.Folder = tools;
-        return File.Exists(EffigiTools.QemuImg) && File.Exists(EffigiTools.Zstd) && File.Exists(EffigiTools.Xz) && EffigiEwf.Missing.Length == 0;
+        var there = File.Exists(EffigiTools.QemuImg) && File.Exists(EffigiTools.Zstd) && File.Exists(EffigiTools.Xz) && EffigiEwf.Missing.Length == 0;
+        Assert.True(there || named is null, $"GENERALMAJOR_TOOLS names {named}, but not all the programs are there.");
+        return there;
     }
 
     /// <summary>Like a used disk of 4 MiB: a partition table, and data among empty space.</summary>

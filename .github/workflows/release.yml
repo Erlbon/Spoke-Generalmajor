@@ -22,7 +22,11 @@ jobs:
         run: |
           $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
           if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, but the version is $version." }
+      - name: The programs in tools, for the tests
+        run: dotnet publish src/Generalmajor.App -c Release -o publish
       - run: dotnet test tests/Generalmajor.Tests -c Release
+        env:
+          GENERALMAJOR_TOOLS: ${{ github.workspace }}\publish\tools
       - name: NSIS, for the setup
         shell: pwsh
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
