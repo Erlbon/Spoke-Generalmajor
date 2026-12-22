@@ -7,7 +7,7 @@ namespace Generalmajor.Engine;
 /// <summary>The folder of one pair of disks: its map, its log and both disks' saved partition tables. The same pair goes on from it.</summary>
 public static class EffigiFolder
 {
-    public sealed class Side { public string Identity { get; set; } = ""; public string Key { get; set; } = ""; public string Model { get; set; } = ""; public string Serial { get; set; } = ""; public long Size { get; set; } public int Number { get; set; } public string Style { get; set; } = ""; }
+    public sealed class Side { public string Identity { get; set; } = ""; public string Key { get; set; } = ""; public string Model { get; set; } = ""; public string Serial { get; set; } = ""; public string UniqueId { get; set; } = ""; public long Size { get; set; } public int Number { get; set; } public string Style { get; set; } = ""; }
 
     public sealed class Pair { public string Made { get; set; } = ""; public string Mode { get; set; } = ""; public Side Old { get; set; } = new(); public Side New { get; set; } = new(); }
 
@@ -40,7 +40,10 @@ public static class EffigiFolder
     /// <summary>The newest folder of exactly this pair, copied in the same way; or "".</summary>
     public static string Find(string root, EffigiDisk old, EffigiDisk to, bool everyByte) =>
         root.Length == 0 || !Directory.Exists(root) ? "" : Directory.GetDirectories(root).OrderByDescending(d => d, StringComparer.Ordinal)
-            .FirstOrDefault(d => Read(d) is { } p && (p.Mode.Length > 0 ? p.Mode : "used") == Mode(everyByte) && p.Old.Identity == old.Identity && p.New.Key == to.Key) ?? "";
+            .FirstOrDefault(d => Read(d) is { } p && (p.Mode.Length > 0 ? p.Mode : "used") == Mode(everyByte) && p.Old.Identity == old.Identity && p.New.Key == to.Key && SameId(p.Old, old) && SameId(p.New, to)) ?? "";
+
+    /// <summary>Two disks without a serial can be alike in all else: only Windows' own ID says that this one holds what the map calls copied.</summary>
+    private static bool SameId(Side saved, EffigiDisk d) => !d.NeedsUniqueId || (d.Disk.UniqueId.Length > 0 && saved.UniqueId == d.Disk.UniqueId);
 
     public static string Make(string root, EffigiDisk old, EffigiDisk to, bool everyByte)
     {
@@ -48,7 +51,7 @@ public static class EffigiFolder
         var f = Path.Combine(root, name);
         for (var i = 2; Directory.Exists(f); i++) f = Path.Combine(root, $"{name}-{i}");
         Directory.CreateDirectory(f);
-        static Side Of(EffigiDisk d) => new() { Identity = d.Identity, Key = d.Key, Model = d.Model, Serial = d.Serial, Size = d.Size, Number = d.Number, Style = d.Style };
+        static Side Of(EffigiDisk d) => new() { Identity = d.Identity, Key = d.Key, Model = d.Model, Serial = d.Serial, UniqueId = d.Disk.UniqueId, Size = d.Size, Number = d.Number, Style = d.Style };
         File.WriteAllText(Path.Combine(f, "pair.json"), JsonSerializer.Serialize(new Pair { Made = DateTime.Now.ToString("s"), Mode = Mode(everyByte), Old = Of(old), New = Of(to) }, json));
         return f;
     }

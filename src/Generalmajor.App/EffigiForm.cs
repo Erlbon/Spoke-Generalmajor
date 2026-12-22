@@ -198,8 +198,9 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         var dir = Path.Combine(toVol!.Root, EffigiImages.Dir);
         if (IsConvert || !Directory.Exists(dir)) return "";
         // Of another kind: its raw working copy. That may be whole, and the file not yet made out of it.
-        var working = EffigiImages.Own.Contains(toFormat) ? "" : EffigiImages.Working;
-        return Directory.GetFiles(dir, $"*.{toFormat}{working}").OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase).Where(f => new FileInfo(f).Length == old!.Size + (toFormat == "vhd" ? 512 : 0)).Select(f => f[..^working.Length])
+        var direct = EffigiImages.DirectVhdx(old!, toFormat);
+        var working = direct || EffigiImages.Own.Contains(toFormat) ? "" : EffigiImages.Working;
+        return Directory.GetFiles(dir, $"*.{toFormat}{working}").OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase).Where(f => direct || new FileInfo(f).Length == old!.Size + (toFormat == "vhd" ? 512 : 0)).Select(f => f[..^working.Length])
             .FirstOrDefault(f => EffigiFolder.Find(Root, old!, EffigiImages.Stub(old!, f), EveryByte) is { Length: > 0 } c && EffigiFolder.About(c) is { } a && (!a.Done || working.Length > 0)) ?? "";
     }
 
@@ -468,7 +469,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             }
             var running = step is not ("pick" or "confirm" or "countdown");
             lines.Add(!d.IsImageTarget ? $"A disk of {Words.Size(d.Size)}, {d.Sector}-byte sectors" + (d.Parts.Count > 0 ? ", " + d.Shown.ShortId : "")
-                : !IsConvert && !EffigiImages.Own.Contains(d.ImageFormat) ? running ? "The copy goes into a raw working copy first, which is then packed into this file and checked."
+                : !IsConvert && !d.DirectTarget && !EffigiImages.Own.Contains(d.ImageFormat) ? running ? "The copy goes into a raw working copy first, which is then packed into this file and checked."
                     : File.Exists(d.Target) ? "The raw working copy a stopped copy left is there: the copy goes on in it, then it is packed into this file." : "A new file, made from a raw working copy when the copy is done."
                 : IsConvert ? running ? "The convert is written into this file." : "A new file, made when the convert starts."
                 : running ? "The copy is written into this file." : File.Exists(d.ImageFile) ? "The file a stopped copy left: the copy goes on in it." : "A new file, made when the copy starts.");

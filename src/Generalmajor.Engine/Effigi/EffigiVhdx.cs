@@ -29,6 +29,9 @@ internal static unsafe partial class EffigiVhdx
     [LibraryImport(Dll, EntryPoint = "GetVirtualDiskPhysicalPath")]
     private static partial int GetVirtualDiskPhysicalPath(SafeFileHandle handle, uint* bytes, char* path);
 
+    [LibraryImport(Dll, EntryPoint = "GetVirtualDiskInformation")]
+    private static partial int GetVirtualDiskInformation(SafeFileHandle handle, uint* bytes, byte* info, uint* used);
+
     /// <summary>True when running elevated on Windows so VirtDisk.dll can attach a VHDX directly.</summary>
     internal static bool CanUseDirect => OperatingSystem.IsWindows() && IsElevated();
 
@@ -58,7 +61,7 @@ internal static unsafe partial class EffigiVhdx
     /// <summary>Creates a new dynamic .vhdx (or validates an existing one when resuming) without attaching it yet.</summary>
     internal static string Create(string path, long size, int sector)
     {
-        if (File.Exists(path)) return "";
+        if (File.Exists(path)) return DiskSize(path) == size ? "" : $"A different file is already there: {path}. Nothing was written.";
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var type = stackalloc byte[20];
         *(uint*)type = 3u; // VIRTUAL_STORAGE_TYPE_DEVICE_VHDX
@@ -74,7 +77,23 @@ internal static unsafe partial class EffigiVhdx
         return "";
     }
 
-    /// <summary>Attaches an existing .vhdx without assigning a drive letter and opens its physical device handle for direct sector I/O.</summary>
+    /// <summary>The size of the disk inside; 0 when Windows cannot open the file. qemu-img reads no .vhdx with 4096-byte sectors.</summary>
+    internal static long DiskSize(string path)
+    {
+        var type = stackalloc byte[20];
+        *(uint*)type = 3u; // VIRTUAL_STORAGE_TYPE_DEVICE_VHDX
+        *(Guid*)(type + 4) = MicrosoftVendor;
+        if (OpenVirtualDisk(type, path, 0x003F0000u, 0, 0, out var vhd) != 0) return 0;
+        using (vhd)
+        {
+            var info = stackalloc byte[32];
+            *(uint*)info = 1; // GET_VIRTUAL_DISK_INFO_SIZE: the size inside stands at byte 8
+            var bytes = 32u;
+            return GetVirtualDiskInformation(vhd, &bytes, info, null) == 0 ? *(long*)(info + 8) : 0;
+        }
+    }
+
+    /// <summary>Attaches an existing .vhdx and opens its physical device handle for direct sector I/O.</summary>
     internal static IEffigiMedium Open(string path, long size, bool write)
     {
         var type = stackalloc byte[20];
@@ -86,8 +105,8 @@ internal static unsafe partial class EffigiVhdx
         try
         {
             var attach = stackalloc uint[2] { 1, 0 }; // ATTACH_VIRTUAL_DISK_VERSION_1
-            // 2 = NO_DRIVE_LETTER, 1 = READ_ONLY
-            code = AttachVirtualDisk(vhd, 0, write ? 2u : 3u, 0, attach, 0);
+            // 0x40 = NON_PNP: Windows would mount the volumes of a half-done copy, and change them. 2 = NO_DRIVE_LETTER, 1 = READ_ONLY
+            code = AttachVirtualDisk(vhd, 0, write ? 0x40u : 3u, 0, attach, 0);
             if (code != 0) throw new IOException($"The .vhdx file could not be attached: {Marshal.GetPInvokeErrorMessage(code)} ({code})");
             var buf = stackalloc char[260];
             var bytes = 520u;

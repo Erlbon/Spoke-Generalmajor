@@ -449,6 +449,18 @@ public sealed partial class EffigiTests : IDisposable
         Assert.Equal(2, Directory.GetDirectories(ask.Root).Length);
     }
 
+    [Theory]
+    [InlineData("A", "B", true)]
+    [InlineData("A", "C", false)]
+    [InlineData("C", "B", false)]
+    [InlineData("A", "", false)]
+    public void Without_serials_only_the_same_two_disks_go_on(string from, string to, bool found)
+    {
+        var root = Path.Combine(dir, "copies");
+        var folder = EffigiFolder.Make(root, Real(1, unique: "A"), Real(2, unique: "B"), true);
+        Assert.Equal(found ? folder : "", EffigiFolder.Find(root, Real(1, unique: from), Real(2, unique: to), true));
+    }
+
     [Fact]
     public void A_stopped_copy_goes_on_from_its_map()
     {

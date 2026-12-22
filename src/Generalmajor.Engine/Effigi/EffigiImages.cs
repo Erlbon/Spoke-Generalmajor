@@ -171,7 +171,7 @@ public static partial class EffigiImages
 
     /// <summary>The size of the disk in its file. A VHD that is being made has no end yet that could be asked.</summary>
     internal static long DiskSize(EffigiDisk d) =>
-        d.IsImageTarget || d.ImageFormat is "" or "img" or "vhd" ? new FileInfo(d.Target).Length - (d.ImageFormat == "vhd" ? 512 : 0) : About(d.Target).DiskSize;
+        d.DirectTarget ? EffigiVhdx.DiskSize(d.Target) : d.IsImageTarget || d.ImageFormat is "" or "img" or "vhd" ? new FileInfo(d.Target).Length - (d.ImageFormat == "vhd" ? 512 : 0) : About(d.Target).DiskSize;
 
     private static readonly ConcurrentDictionary<string, (bool Ok, string Format, long DiskSize, long FileSize, string Message)> known = new();
 
@@ -560,7 +560,7 @@ public static partial class EffigiImages
         var inParts = ewf && (convert || old.Size < Most);
         if (v.FileSystem is "FAT" or "FAT32" && !(inParts && part is > 0 and < Most)) why.Add("FAT32: a file there can be at most 4 GB." + (inParts ? " Pick parts of 2 GiB or smaller." : ""));
         if (v.IsReadOnly) why.Add(v.Name + " is write-protected: unlock it first.");
-        if ((!goingOn || !Own.Contains(format)) && (File.Exists(path) || Directory.Exists(path))) why.Add("A file with this name is already there. Change the name.");
+        if ((!goingOn || !(Own.Contains(format) || DirectVhdx(old, format))) && (File.Exists(path) || Directory.Exists(path))) why.Add("A file with this name is already there. Change the name.");
         else if (ewf && EffigiEwf.Taken(path)) why.Add("Parts of an E01 with this name are already there. Change the name.");
         if (need > 0 && !goingOn && v.Free < need) why.Add($"Too little room on {v.Name}: the image needs about {Words.Size(need)}, {Words.Size(v.Free)} is free.");
         if (format == "img" && v.FileSystem != "NTFS" && need <= 0 && v.Free < old.Size) why.Add($"Too little room on {v.Name}: a .img file on {v.FileSystem} takes the whole disk, {Words.Size(old.Size)}; {Words.Size(v.Free)} is free.");
