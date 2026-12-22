@@ -445,7 +445,7 @@ public sealed class EngineTests : IDisposable
         InUse.Set("effigi", d, "copying", true);
         var file = Path.Combine(InUse.Dir, "disk93-effigi.json");
         var reader = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-        _ = Task.Run(() => { Thread.Sleep(60); reader.Dispose(); });
+        new Thread(() => { Thread.Sleep(60); reader.Dispose(); }).Start(); // Not on the thread pool: the other tests can keep it full.
         InUse.Clear("effigi", 93);
         Assert.False(File.Exists(file));
     }
