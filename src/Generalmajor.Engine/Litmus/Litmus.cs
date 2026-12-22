@@ -1,5 +1,6 @@
 using System.Management;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -147,8 +148,11 @@ public static class Litmus
 
     private static string Id(Disk d) => SerialWord(d.Serial) is { Length: > 0 } s ? s : "disk" + d.Number;
 
-    /// <summary>The file with the blocks of a probe that was interrupted: the name Ianitor uses too.</summary>
-    public static string JournalName(Disk d) => $"fakecheck-journal-{Id(d)}.bin";
+    /// <summary>The file with the blocks of a probe that was interrupted: with a real serial, the name Ianitor uses too. Without one it is told by what is on the drive, never by its number: another drive can have that later.</summary>
+    public static string JournalName(Disk d) => $"fakecheck-journal-{(Words.SerialOk(d.Serial) ? SerialWord(d.Serial) : "id" + Contents(d))}.bin";
+
+    private static string Contents(Disk d) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+        $"{d.Model}|{d.Size}|{d.Style}|{d.DiskGuid}|{d.Signature}|{string.Join(';', d.Partitions.Select(p => $"{p.Offset}+{p.Size}"))}")))[..16];
 
     public static string ReportName(Disk d)
     {

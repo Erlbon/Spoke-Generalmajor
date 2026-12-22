@@ -145,8 +145,11 @@ public sealed record EffigiDisk
     /// <summary>What tells the disk again though its partitions change.</summary>
     public string Key => ImageFile.Length > 0 ? "image:" + Path.GetFullPath(ImageFile).ToLowerInvariant() : Words.SerialOk(Serial) ? "serial:" + Serial : $"model:{Model}|size:{Size}";
 
+    /// <summary>No usable serial. Its layout is no proof either: a half-done copy has the From disk's.</summary>
+    public bool NeedsUniqueId => Key.StartsWith("model:", StringComparison.Ordinal);
+
     /// <summary>The same, with the layout where there is no serial.</summary>
-    public string Identity => Key.StartsWith("model:", StringComparison.Ordinal) ? $"{Key}|layout:{Layout}" : Key;
+    public string Identity => NeedsUniqueId ? $"{Key}|layout:{Layout}" : Key;
 
     /// <summary>For the card: with the partitions as the copy itself reads them.</summary>
     public Disk Shown => Disk with

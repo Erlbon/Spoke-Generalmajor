@@ -841,6 +841,35 @@ public sealed partial class EffigiTests : IDisposable
         Assert.Empty(InUse.Notes(new() { Number = 902, UniqueId = "EFFIGI-TEST-902" }, true));
     }
 
+    [Theory]
+    [InlineData("AAA", "BBB", true, "is not the disk that was picked")]
+    [InlineData("", "", true, "cannot be told apart")]
+    [InlineData("AAA", "BBB", false, "")]
+    public void Going_on_never_copies_back_onto_the_From_disk(string fromId, string toId, bool swapped, string refusal)
+    {
+        // Twins without a serial, stopped halfway: the To disk has the From disk's table already.
+        var (from, half) = (Write("from.img", GptDisk()), Write("half.img", GptDisk()));
+        File.WriteAllBytes(half, [.. File.ReadAllBytes(half).Select((x, i) => i is >= (int)WinAt + MiB and < (int)WinAt + 2 * MiB ? (byte)0 : x)]);
+        Disk D(int n, string file, string id) => new() { Number = n, Name = "Twin", Size = OldSize, BusType = "File Backed Virtual", UniqueId = id, ImagePath = file };
+        EffigiDisk AsFile(EffigiDisk d) => new() { Disk = d.Disk, Target = d.Disk.ImagePath, IsFile = true };
+        EffigiDisk As(Disk d) => AsFile(new() { Disk = d }).WithTable() with { IsFile = false, Target = "not a disk " + d.Number };
+        var (old, to) = (As(D(901, from, fromId)), As(D(902, half, toId)));
+        var root = Path.Combine(dir, "copies");
+        EffigiFolder.Make(root, old, to, false);
+        var before = File.ReadAllBytes(from);
+
+        var storage = new Recorder(swapped ? [D(902, from, fromId), D(901, half, toId)] : [D(901, from, fromId), D(902, half, toId)], []);
+        var written = new List<string>();
+        var said = Run(new EffigiJob(storage, new() { Old = old, New = to, Root = root, GoingOn = true })
+        {
+            Settle = TimeSpan.Zero, Disks = () => storage.Disks.Select(As).ToList(), DeviceCheck = _ => (true, ""), Bcdboot = (_, _) => throw new InvalidOperationException(),
+            Open = (d, w) => { if (w) written.Add(d.Disk.ImagePath); return EffigiMedium.Open(AsFile(d), w); },
+        });
+        Assert.Equal(before, File.ReadAllBytes(from));
+        if (refusal.Length > 0) { Assert.Contains(refusal, said); Assert.Empty(written); }
+        else { Assert.NotEmpty(written); Assert.All(written, x => Assert.Equal(half, x)); }
+    }
+
     [Fact]
     public void Nothing_is_opened_for_writing_when_the_disk_changed_or_stays_in_use()
     {

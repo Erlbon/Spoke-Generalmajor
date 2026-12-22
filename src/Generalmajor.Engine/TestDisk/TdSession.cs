@@ -95,12 +95,16 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
     public string Note { get; private set; } = "";
     public bool NoteBad { get; private set; }
 
+    /// <summary>The search behind <see cref="Result"/> was stopped early. A write searches the whole disk again and would find, and number, other partitions than these.</summary>
+    public bool Partial { get; private set; }
+
     public TdLog? Result
     {
         get;
         internal set
         {
             field = value;
+            Partial = false;
             Ticks = value is null ? [] : TdTable.Plan(value);
         }
     }
@@ -436,6 +440,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
     public void WriteTable()
     {
         if (Busy || Cur is null || Result is null || ToWrite.Count == 0) return;
+        if (Partial) { Say("Nothing was written: the search was stopped early, so the table could become another one than the one shown. Search again and let it finish.", true); return; }
         if (TdTable.Overlap(Planned) is { Length: > 0 } both) { Say($"Nothing was written: {both} overlap, so both cannot be in the table. Untick one of them.", true); return; }
         var left = Ticks.Where(t => !t.InTable && !t.On).ToList();
         if (left.Exists(t => t.DropNo <= 0)) { Say("Nothing was written: this TestDisk cannot leave a find out of the table. Tick every find, or use the full TestDisk.", true); return; }
@@ -587,7 +592,9 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
             case "quick" or "deeper":
                 if (why.Length > 0) { Say(why, !stopped); break; }
                 (Result, Kind, Seconds) = (log, step, seconds);
-                if (run.StopAsked is not null) Say("You stopped the search early. This is what TestDisk had found so far; a partition further on the disk may be missing.");
+                if (run.StopAsked is null) break;
+                Partial = true;
+                Say("You stopped the search early. This is what TestDisk had found so far; a partition further on the disk may be missing. To write the table, let a search finish first.");
                 break;
             case "list" or "listdeep" or "partlist":
                 if (why.Length > 0) { Say(why, !stopped); FilesFor = ""; break; }

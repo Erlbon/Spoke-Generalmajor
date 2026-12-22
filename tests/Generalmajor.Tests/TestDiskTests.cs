@@ -865,6 +865,26 @@ public sealed class TestDiskTests : IDisposable
     }
 
     [Fact]
+    public void A_search_that_was_stopped_early_is_not_written()
+    {
+        var s = Session(Pretend(Image("d.img")), TestDisk(Lost, Written));
+        File.WriteAllText(s.Exe, File.ReadAllText(s.Exe).Replace(":read", ":read\r\n\"%SystemRoot%\\System32\\ping.exe\" -n 3 127.0.0.1 >nul"));
+        s.Search();
+        s.StopRun();
+        Wait(s);
+        Assert.Equal((1, true), (s.ToWrite.Count, s.Partial));
+        s.WriteTable();
+        Assert.False(s.Busy);
+        Assert.StartsWith("Nothing was written: the search was stopped early", s.Note);
+        Assert.Empty(ask.Asked);
+        Assert.DoesNotContain("noconfirm", Calls);
+
+        s.Search();
+        Wait(s);
+        Assert.False(s.Partial);
+    }
+
+    [Fact]
     public void A_find_without_a_number_cannot_be_left_out()
     {
         var s = Session(Pretend(Image("d.img")), TestDisk(TwoLost + TwoTable, Written));

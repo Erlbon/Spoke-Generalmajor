@@ -223,7 +223,7 @@ internal sealed class LitmusForm : ToolForm, IPictures
         {
             Title = $"Disk {d.Number}   {d.Disk.Model}   {Litmus.Size(d.Disk.Size)}", IdLine = false, Lines = lines, Why = why, Chosen = mine, PartText = PartText,
             Warn = interrupted ? [$"A quick probe on this drive was interrupted. The blocks it had saved are in {journal}. Put them back before anything else."] : [],
-            Buttons = interrupted ? [MakeButton("Put the saved blocks back", "undo", () => StartJob(LitmusWork.Restore), on: !Busy)] : [],
+            Buttons = interrupted ? [MakeButton("Put the saved blocks back", "undo", PutBack, on: !Busy)] : [],
             Click = Busy || mine || why.Length > 0 ? null : () => SelectDrive(d.Number),
         });
     }
@@ -360,6 +360,17 @@ internal sealed class LitmusForm : ToolForm, IPictures
     }
 
     // ---------------------------------------------------------------- jobs
+
+    private void PutBack()
+    {
+        if (chosen is not { } d) return;
+        List<string> lines = ["The blocks an interrupted probe saved are written back to this drive.", d.Disk.Line, "On any other drive they would overwrite about 50 small areas, and files there could be lost."];
+        if (!Words.SerialOk(d.Disk.Serial)) lines.Add("WARNING: this drive reports no usable serial, so Litmus cannot be sure it is the one that was probed. Go on only if you are.");
+        if (!Ask.Confirm(this, "Put the saved blocks back", [.. lines, $"Type {code} to confirm."], code, "Put back")) return;
+        typed = code;
+        StartJob(LitmusWork.Restore);
+        typed = "";
+    }
 
     private void StartJob(LitmusWork work)
     {

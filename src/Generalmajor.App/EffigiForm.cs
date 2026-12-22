@@ -617,7 +617,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
 
     // ---------------------------------------------------------------- the copy
 
-    private void StartJob()
+    private void StartJob(bool goingOn = false)
     {
         if (old is null || to is null) return;
         if (Root.Length == 0)
@@ -628,7 +628,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         }
         var request = new EffigiRequest
         {
-            Old = old, New = to.IsImageTarget ? null : to, NewImage = to.IsImageTarget ? to.ImageFile : "", Root = Root, EveryByte = EveryByte, Fresh = fresh, Verify = EveryByte && verify,
+            Old = old, New = to.IsImageTarget ? null : to, NewImage = to.IsImageTarget ? to.ImageFile : "", Root = Root, EveryByte = EveryByte, Fresh = fresh, GoingOn = goingOn, Verify = EveryByte && verify,
             Notes = EveryByte || EffigiEwf.Is(to.ImageFormat) || to.ImageFormat == "aff4" ? notes : "", Ewf = ewf, Volumes = Volumes, Level = level, Esxi = toSpecial == "esxi",
         };
         if (EffigiEwf.Is(to.ImageFormat) || to.ImageFormat == "aff4") SaveExaminer();

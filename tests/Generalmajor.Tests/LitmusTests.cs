@@ -549,6 +549,8 @@ public sealed class LitmusTests : IDisposable
         var other = d with { Size = 32 * MB };
         Refused("this journal belongs to a drive of another size", Job(LitmusWork.Restore, Drive(other), new OneDisk(other), hands, journal: journal), hands);
 
+        Refused("The code was not typed.", Job(LitmusWork.Restore, Drive(d), new OneDisk(d), hands, typed: "", journal: journal), hands);
+
         s = Job(LitmusWork.Restore, Drive(d), new OneDisk(d), hands, journal: journal).Run();
         Assert.Equal("done", s.State);
         Assert.Equal(["lock", "open", "unlock"], hands.Did);
@@ -700,5 +702,17 @@ public sealed class LitmusTests : IDisposable
         Assert.Matches(@"^fakecheck-4C5300012309-\d{8}-\d{6}\.txt$", Litmus.ReportName(d));
         Assert.StartsWith("fakecheck-disk43-", Litmus.ReportName(d with { Serial = "" }));
         Assert.Equal("fakecheck-journal-4C5300012309.bin", Litmus.JournalName(d));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("123456789")]
+    public void Saved_blocks_are_not_offered_to_another_drive_without_a_real_serial(string serial)
+    {
+        var d = Stick_ with { Serial = serial, Signature = 0x1234 };
+        Assert.NotEqual(Litmus.JournalName(d), Litmus.JournalName(d with { Signature = 0x5678 }));
+        Assert.NotEqual(Litmus.JournalName(d), Litmus.JournalName(d with { Partitions = [] }));
+        // The same drive under another number is still found.
+        Assert.Equal(Litmus.JournalName(d), Litmus.JournalName(d with { Number = 9 }));
     }
 }
