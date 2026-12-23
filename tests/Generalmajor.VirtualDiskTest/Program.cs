@@ -189,6 +189,9 @@ try
             Do("format as " + fs, a, Part(a, 1), d => storage.Format(d.Number, q.Number, fs, label));
             Is(fs + " with its name", Part(a, 1) is var f && f.FileSystem == fs && f.Label == label, Part(a, 1).Line);
         }
+        using (File.Create(Part(a, 1).Letter + @":\open.txt"))
+            Do("format while a program has a file open there", a, Part(a, 1), d => storage.Format(d.Number, q.Number, "NTFS", "Open"));
+        Is("it is empty, with its new name", Part(a, 1).Label == "Open" && !File.Exists(Part(a, 1).Letter + @":\open.txt"), Part(a, 1).Line);
         var (old, l) = (Part(a, 1).Letter, FreeLetter());
         Do("change its letter", a, Part(a, 1), d => storage.SetLetter(d.Number, q.Number, old, l));
         Is("it is " + l, Part(a, 1).Letter == l);

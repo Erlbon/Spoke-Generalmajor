@@ -106,7 +106,7 @@ internal sealed class Guarded : IStorage
     public void SetOffline(int disk, bool offline) { Mine(disk); real.SetOffline(disk, offline); }
     public void SetReadOnly(int disk, bool readOnly) { Mine(disk); real.SetReadOnly(disk, readOnly); }
     public void Initialise(int disk, bool gpt) { Mine(disk); real.Initialise(disk, gpt); }
-    public void NewPartition(int disk) { Mine(disk); real.NewPartition(disk); }
+    public void NewPartition(int disk, string label = "") { Mine(disk); real.NewPartition(disk, label); }
     public void SetLetter(int disk, int partition, string oldLetter, string? letter) { Mine(disk); real.SetLetter(disk, partition, oldLetter, letter); }
     public void Format(int disk, int partition, string fileSystem, string label) { Mine(disk); real.Format(disk, partition, fileSystem, label); }
     public void Resize(int disk, int partition, long size) { Mine(disk); real.Resize(disk, partition, size); }

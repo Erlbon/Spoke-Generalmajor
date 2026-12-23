@@ -445,7 +445,7 @@ public sealed class LitmusTests : IDisposable
         public void SetOffline(int disk, bool offline) => throw new NotSupportedException();
         public void SetReadOnly(int disk, bool readOnly) => throw new NotSupportedException();
         public void Initialise(int disk, bool gpt) => throw new NotSupportedException();
-        public void NewPartition(int disk) => throw new NotSupportedException();
+        public void NewPartition(int disk, string label = "") => throw new NotSupportedException();
         public void SetLetter(int disk, int partition, string oldLetter, string? letter) => throw new NotSupportedException();
         public void Format(int disk, int partition, string fileSystem, string label) => throw new NotSupportedException();
         public void Resize(int disk, int partition, long size) => throw new NotSupportedException();

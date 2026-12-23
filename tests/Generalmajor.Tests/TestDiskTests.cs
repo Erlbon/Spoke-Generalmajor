@@ -403,7 +403,7 @@ public sealed class TestDiskTests : IDisposable
         public void SetOffline(int disk, bool offline) => Did.Add("offline " + offline);
         public void SetReadOnly(int disk, bool readOnly) => Did.Add("x");
         public void Initialise(int disk, bool gpt) => Did.Add("x");
-        public void NewPartition(int disk) => Did.Add("x");
+        public void NewPartition(int disk, string label = "") => Did.Add("x");
         public void SetLetter(int disk, int partition, string oldLetter, string? letter) => Did.Add("x");
         public void Format(int disk, int partition, string fileSystem, string label) => Did.Add("x");
         public void Resize(int disk, int partition, long size) => Did.Add("x");

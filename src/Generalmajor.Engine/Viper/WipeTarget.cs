@@ -277,8 +277,7 @@ internal sealed partial class WipeTarget : IDisposable
             var s = world.Storage;
             if (now.IsOffline) s.SetOffline(n, false);
             if (now.IsRaw) s.Initialise(n, true);
-            s.NewPartition(n);
-            if (s.Again(n)?.Partitions.MaxBy(p => p.Size) is { } made) s.Format(n, made.Number, "NTFS", $"Wiped {DateTime.Now:yyyy-MM-dd}");
+            s.NewPartition(n, $"Wiped {DateTime.Now:yyyy-MM-dd}");
             return (true, "Made usable: one empty NTFS partition (GPT).");
         }
         catch (StorageException e) { return (false, "Could not make it usable: " + e.Message); }
