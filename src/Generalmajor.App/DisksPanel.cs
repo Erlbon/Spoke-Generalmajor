@@ -865,7 +865,7 @@ internal sealed class DisksPanel : Panel
         if (Ask.Text(owner, "Format partition", "Volume label (optional):", p.Label) is not { } label) return;
         var what = p.Letter.Length > 0 ? p.Letter + ":" : "partition " + p.Number;
         if (Ask.Confirm(owner, "Format partition",
-            [$"Format {what} on disk {d.Number} as {fs}.", d.Line, p.Line, "Every file on this partition will be erased. This cannot be undone.", .. StickLine(d, p), .. d.ForeignLines(p), $"Type \"{target}\" to confirm."], target, "Format"))
+            [$"Format {what} on disk {d.Number} as {fs}.", d.Line, p.Line, "Every file on this partition will be erased. This cannot be undone.", "Programs that have files open on it lose them, with anything not saved yet: close them first.", .. StickLine(d, p), .. d.ForeignLines(p), $"Type \"{target}\" to confirm."], target, "Format"))
             Do(d, p, "format", $"Formatted {what} as {fs}.", () => storage.Format(d.Number, p.Number, fs == "EXFAT" ? "exFAT" : fs, label));
     }
 

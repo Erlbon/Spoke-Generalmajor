@@ -373,7 +373,6 @@ internal sealed class ViperForm : ToolForm, IPictures
     {
         if (s.Mode != Mode.Countdown) return;
         s.Consent.Stop();
-        s.Note = "Stopped before anything was written.";
         Show(s, Mode.Idle);
         Say($"Disk {s.Number}: stopped in the countdown. Nothing was written.", Theme.Good);
     }
@@ -381,10 +380,10 @@ internal sealed class ViperForm : ToolForm, IPictures
     /// <summary>The count has reached zero. The engine runs every check again before it opens the disk.</summary>
     private void Start(State s)
     {
+        s.Note = "";
         if (InUse.Writing(s.Disk.Disk) is { Length: > 0 } busy)
         {
             s.Consent.Stop();
-            s.Note = "";
             Show(s, Mode.Idle);
             Say($"Disk {s.Number}: NOT wiped, nothing was written. {busy}", Theme.Bad);
             return;

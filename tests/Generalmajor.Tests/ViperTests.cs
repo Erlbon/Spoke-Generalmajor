@@ -107,9 +107,9 @@ public sealed class ViperTests : IDisposable
 
         public void Initialise(int disk, bool gpt) => Did.Add("initialise");
 
-        public void NewPartition(int disk)
+        public void NewPartition(int disk, string label = "")
         {
-            Did.Add("new partition");
+            Did.Add($"new partition {label}");
             Now = Now! with { Partitions = [new() { Number = 1, Size = 1 }, new() { Number = 2, Size = 9 }] };
         }
 
@@ -667,7 +667,7 @@ public sealed class ViperTests : IDisposable
 
         w.Now = w.Now! with { Style = "RAW", Partitions = [] };
         Assert.Equal((true, "Made usable: one empty NTFS partition (GPT)."), wipe.MakeUsable());
-        Assert.Equal(["offline", "OPEN FOR WRITING", "online", "initialise", "new partition", $"format 2 NTFS Wiped {DateTime.Now:yyyy-MM-dd}"], w.Did);
+        Assert.Equal(["offline", "OPEN FOR WRITING", "online", "initialise", $"new partition Wiped {DateTime.Now:yyyy-MM-dd}"], w.Did);
     }
 
     [Fact]

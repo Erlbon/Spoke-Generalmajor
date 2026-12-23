@@ -851,7 +851,7 @@ public sealed partial class EffigiTests : IDisposable
         public void Resize(int disk, int partition, long size) => Change(disk, $"disk {disk} partition {partition} to {size / MiB} MiB", d => d with { Partitions = d.Partitions.Select(p => p.Number == partition ? p with { Size = size } : p).ToList() });
         public void SetLetter(int disk, int partition, string oldLetter, string? letter) => Change(disk, $"disk {disk} partition {partition} letter {letter ?? "any"}", d => d);
         public void Initialise(int disk, bool gpt) => throw new InvalidOperationException();
-        public void NewPartition(int disk) => throw new InvalidOperationException();
+        public void NewPartition(int disk, string label = "") => throw new InvalidOperationException();
         public void Format(int disk, int partition, string fileSystem, string label) => throw new InvalidOperationException();
         public void SetActive(int disk, int partition) => throw new InvalidOperationException();
         public void Delete(int disk, int partition) => throw new InvalidOperationException();

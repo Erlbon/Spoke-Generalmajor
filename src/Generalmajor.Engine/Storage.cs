@@ -28,11 +28,12 @@ public interface IStorage
     void Initialise(int disk, bool gpt);
 
     /// <summary>Fills the largest free space, formats it NTFS and gives it the next free letter.</summary>
-    void NewPartition(int disk);
+    void NewPartition(int disk, string label = "");
 
     /// <summary>An empty letter takes the letter away; null gives the next free one.</summary>
     void SetLetter(int disk, int partition, string oldLetter, string? letter);
 
+    /// <summary>Also while programs have files open on it: they lose them, so whoever asks for this says so first.</summary>
     void Format(int disk, int partition, string fileSystem, string label);
     void Resize(int disk, int partition, long size);
     void SetActive(int disk, int partition);
@@ -97,7 +98,7 @@ public sealed class FakeStorage(string path) : IStorage
     public void SetOffline(int disk, bool offline) => throw Refused();
     public void SetReadOnly(int disk, bool readOnly) => throw Refused();
     public void Initialise(int disk, bool gpt) => throw Refused();
-    public void NewPartition(int disk) => throw Refused();
+    public void NewPartition(int disk, string label = "") => throw Refused();
     public void SetLetter(int disk, int partition, string oldLetter, string? letter) => throw Refused();
     public void Format(int disk, int partition, string fileSystem, string label) => throw Refused();
     public void Resize(int disk, int partition, long size) => throw Refused();
@@ -265,6 +266,7 @@ public sealed class WindowsStorage : IStorage
             1 => "This disk cannot do that.", 4 => "Windows could not do it (failed).", 5 => "Windows refused a value it was given.", 4097 => "Windows does not support that size here.", 40001 => "Access denied.",
             40002 => "Windows had too little memory or room for it.", 41000 => "The disk has not been initialised.", 41001 => "The disk has been initialised already.", 41002 => "The disk is read-only.", 41003 => "The disk is offline.",
             41004 => "The disk's partition limit has been reached.", 41010 => "The disk holds the running Windows or its page file.", 42002 => "That drive letter is in use.", 42007 => "The drive letter or path is in use.", 42008 => "The partition holds the running Windows or its page file.",
+            42010 => "Windows does not allow that on a partition it needs itself.", 43006 => "Windows says the drive is read-only. If it is not, a program may be using it: close the programs and windows that use this drive, and try again.",
             _ => $"Windows refused it (code {code}).",
         };
     }
@@ -306,12 +308,12 @@ public sealed class WindowsStorage : IStorage
 
     public void Initialise(int disk, bool gpt) => Call(DiskObject(disk), "Initialize", ("PartitionStyle", (ushort)(gpt ? 2 : 1)));
 
-    public void NewPartition(int disk)
+    public void NewPartition(int disk, string label = "")
     {
         var r = Call(DiskObject(disk), "CreatePartition", ("UseMaximumSize", true));
         if (r["CreatedPartition"] is not ManagementBaseObject made) throw new StorageException("The partition was made, but Windows did not say which it is. Press Refresh.");
         var part = Get<int>(made, "PartitionNumber");
-        Format(disk, part, "NTFS", "");
+        Format(disk, part, "NTFS", label);
         // Only now: at the letter of an unformatted partition, Windows asks whether to format it.
         if (Again(disk)?.Partitions.FirstOrDefault(p => p.Number == part) is { Letter: "" }) SetLetter(disk, part, "", null);
     }
@@ -338,7 +340,8 @@ public sealed class WindowsStorage : IStorage
     {
         using var related = PartObject(disk, partition).GetRelated("MSFT_Volume");
         var v = related.Cast<ManagementObject>().FirstOrDefault() ?? throw new StorageException("Windows shows no volume on that partition.");
-        Call(v, "Format", ("FileSystem", fileSystem), ("FileSystemLabel", label), ("Full", false), ("Force", false));
+        // Without Force, Windows refuses with 43006 ("read only") while the volume cannot be locked, often just after a format, with no program to close.
+        Call(v, "Format", ("FileSystem", fileSystem), ("FileSystemLabel", label), ("Full", false), ("Force", true));
     }
 
     public void Resize(int disk, int partition, long size) => Call(PartObject(disk, partition), "Resize", ("Size", (ulong)size));

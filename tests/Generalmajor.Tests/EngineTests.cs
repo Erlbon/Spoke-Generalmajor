@@ -33,7 +33,7 @@ public sealed class EngineTests : IDisposable
         public void SetOffline(int disk, bool offline) => Did.Add("offline");
         public void SetReadOnly(int disk, bool readOnly) => Did.Add("readonly");
         public void Initialise(int disk, bool gpt) => Did.Add("init");
-        public void NewPartition(int disk) => Did.Add("newpart");
+        public void NewPartition(int disk, string label = "") => Did.Add("newpart");
         public void SetLetter(int disk, int partition, string oldLetter, string? letter) => Did.Add("letter");
         public void Format(int disk, int partition, string fileSystem, string label) => Did.Add("format");
         public void Resize(int disk, int partition, long size) => Did.Add("resize");
