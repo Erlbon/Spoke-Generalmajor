@@ -19,6 +19,9 @@ public sealed class EffigiCopier(IEffigiMedium from, IEffigiMedium to, EffigiMap
     /// <summary>Told about every 5 seconds, when all that the map calls copied is really written.</summary>
     public Action? Save { get; init; }
 
+    /// <summary>Told what was read, and where it was written: the place on the From disk, on the To disk, and the bytes.</summary>
+    public Action<long, long, ReadOnlySpan<byte>>? Copied { get; init; }
+
     public int Retries { get; init; } = 3;
 
     private static List<EffigiRun> Of(EffigiArea a) => [new(a.InPos, a.InPos + a.Size)];
@@ -141,6 +144,7 @@ public sealed class EffigiCopier(IEffigiMedium from, IEffigiMedium to, EffigiMap
     {
         if (!Read(at, count, stop)) return false;
         to.Write(at - a.InPos + a.OutPos, buffer, count);
+        Copied?.Invoke(at, at - a.InPos + a.OutPos, buffer.AsSpan(0, count));
         map.Set(at, at + count, '+');
         if (saved.ElapsedMilliseconds >= 5000) Keep();
         return true;

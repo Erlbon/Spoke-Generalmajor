@@ -279,13 +279,22 @@ public sealed class LitmusJob(LitmusWork work, LitmusDrive drive, IStorage stora
         Phase("Putting the saved blocks back");
         var saved = LitmusJournal.Read(JournalPath);
         if (saved.Claimed != d.Size) return ("failed", "Nothing was written: this journal belongs to a drive of another size.");
-        int written;
+        int written, bad;
         using (hands.Lock(d))
         using (var device = hands.Open(d))
         {
             Log($"restore: {saved.Items.Count} saved blocks");
-            (written, _) = LitmusJournal.Restore(device, saved.Items);
+            // Past the real size of a fake nothing is kept, so nothing is checked there.
+            var fake = Probe is { Verdict: "fake" or "damaged" } ? Probe : null;
+            (written, bad) = LitmusJournal.Restore(device, saved.Items, fake?.Module ?? 0, fake?.Real ?? 0);
             Phase("Letting go of the drive");
+        }
+        if (bad > 0)
+        {
+            // Out of the way of a new probe, which can tell what is wrong with the drive, but never lost.
+            var kept = $"{JournalPath}.not-back-{DateTime.Now:yyyyMMdd-HHmmss}";
+            try { File.Move(JournalPath, kept); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("the journal could not be renamed: " + e.Message); kept = JournalPath; }
+            return ("failed", $"{bad} of the {written} saved blocks did not read back as they were saved, so files on this drive may be damaged. The drive is failing, or it is a fake that holds less than it says: a quick probe tells which. The saved blocks are kept in {kept}.");
         }
         try { File.Move(JournalPath, JournalPath + ".done", true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("the journal could not be renamed: " + e.Message); }
         return ("done", $"Put back {written} saved blocks from {JournalPath}." + (saved.Torn ? " The last record was cut off and was left out." : ""));

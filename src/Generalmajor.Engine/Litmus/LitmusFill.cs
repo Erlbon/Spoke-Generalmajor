@@ -13,7 +13,7 @@ public interface ILitmusStore : IDisposable
 
     void Read(int file, long at, Span<byte> into);
 
-    /// <summary>Takes every test file away, and gives how many there were.</summary>
+    /// <summary>Takes every test file away, and gives how many there were. An error when one stays.</summary>
     int Remove();
 }
 
@@ -68,10 +68,12 @@ public sealed class LitmusFolderStore : ILitmusStore
     {
         Close();
         var n = 0;
+        Exception? failed = null;
         foreach (var f in Directory.Exists(Folder) ? Directory.GetFiles(Folder, "*.fc") : [])
         {
-            try { File.Delete(f); n++; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            try { File.Delete(f); n++; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { failed = e; }
         }
+        if (failed is not null) throw new IOException($"test files are still in {Folder}: {failed.Message}");
         // Only when nothing is left in it.
         try { Directory.Delete(Folder); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return n;
@@ -139,6 +141,13 @@ public sealed class LitmusFillResult
     public double ReadMBs { get; set; }
     public int Files { get; set; }
     public int Removed { get; set; }
+
+    /// <summary>What stopped it.</summary>
+    public string Error { get; set; } = "";
+
+    /// <summary>Why test files are still on the drive.</summary>
+    public string NotRemoved { get; set; } = "";
+
     public double Seconds { get; set; }
 
     /// <summary>Every byte was read back.</summary>
@@ -274,14 +283,14 @@ public static class LitmusFill
         }
         catch (Exception e)
         {
-            r.Verdict = "error";
+            (r.Verdict, r.Error) = ("error", e.Message);
             r.Log.Add("Stopped: " + e.Message);
         }
         finally
         {
             writeClock.Stop();
             readClock.Stop();
-            try { r.Removed = store.Remove(); } catch (Exception e) { r.Log.Add("Removing the test files failed: " + e.Message); }
+            try { r.Removed = store.Remove(); } catch (Exception e) { r.NotRemoved = e.Message; r.Log.Add("Removing the test files failed: " + e.Message); }
             r.WriteMBs = Math.Round(Speed(r.Written, writeClock), 1);
             if (r.FullRead) r.ReadMBs = Math.Round(Speed(r.Good + r.Over + r.Changed, readClock), 1);
             r.Seconds = Math.Round(clock.Elapsed.TotalSeconds, 1);

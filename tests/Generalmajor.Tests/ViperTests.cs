@@ -986,6 +986,35 @@ public sealed class ViperTests : IDisposable
         Assert.Equal(["offline", "OPEN FOR WRITING", "open for reading", "online"], w.Did);
     }
 
+    [Theory]
+    [InlineData(true, false, "WIPED", "3 of 4 places held data before the erase; none of them came back unchanged. PASSED. 1 of 4 places could not be read")]
+    [InlineData(true, true, "NOT WIPED (the check found old data)", "3 of 3 places that held data came back UNCHANGED")]
+    [InlineData(false, false, "WIPED, SAYS THE DRIVE (it could not be checked)", "the check cannot tell")]
+    public void AFailingDriveIsStillToldToEraseItself(bool some, bool lies, string result, string check)
+    {
+        var (w, d, f) = Pretend(Virtual() with { BusType = "NVMe" });
+        w.Around = new(true);
+        // A locked range of a file gives an error to whoever else reads it.
+        using var locked = new FileStream(f, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        var bad = some ? 1 : 4 * MiB;
+        locked.Lock(0, bad);
+        w.Drive.Answer = (code, b) =>
+        {
+            if (code == DriveIo.ProtocolCommand)
+            {
+                b[16] = 1;
+                locked.Unlock(0, bad);
+                if (!lies) { locked.Write(new byte[4 * MiB]); locked.Flush(); }
+            }
+            else (b[24], b[48 + 2]) = (40, 1);
+        };
+        d = d with { Nvme = new(true, false, false, false, 0) };
+        var wipe = new Wipe(Job(d, "nvme-sanitize-crypto"), w) { PollEvery = TimeSpan.Zero };
+        wipe.Run();
+        Assert.Equal(result, wipe.Status.Result);
+        Assert.Contains(check, File.ReadAllText(Path.Combine(dir, "cert.txt")));
+    }
+
     // ---------------------------------------------------------------- nothing else can write
 
     /// <summary>One line of Viper opens a disk for writing, and one line calls it. The window calls nothing that changes a disk.</summary>

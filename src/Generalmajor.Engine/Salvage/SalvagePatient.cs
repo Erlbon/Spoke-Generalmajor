@@ -87,6 +87,8 @@ public sealed partial record SalvagePatient(Disk Disk, string Source)
     /// <param name="anyFileSystem">And for a disk that is not NTFS now.</param>
     public string Gate(bool engine, SalvageProbe? probe, bool anyHealth, bool anyFileSystem) => Why.Length > 0 ? "This disk cannot be the formatted disk."
         : !engine ? SalvageTools.NoEngine
+        // RecuperaBit counts in 512-byte sectors: elsewhere it would take the wrong data for a file's.
+        : probe is { Sector: > 512 } ? $"This disk has {probe.Sector}-byte sectors. The scan for names and folders works only on disks with 512-byte sectors, so it cannot be used here. PhotoRec below may still find files."
         : HealthSaid.Level == "warn" && !anyHealth ? "Choose \"Copy it first\" or \"Scan it anyway\" above."
         : probe is { Error: "", HasNtfs: false } && !anyFileSystem ? "No NTFS on this disk: use PhotoRec below, or \"Scan it anyway\" above." : "";
 

@@ -214,13 +214,16 @@ public sealed class Wipe
 
     // ---------------------------------------------------------------- the drive's own erase
 
-    private static List<(string Hash, bool Empty)> Samples(WipeTarget target)
+    /// <summary>A place that cannot be read has no hash: a failing drive is still told to erase itself.</summary>
+    private static List<(string? Hash, bool Empty)> Samples(WipeTarget target)
     {
         var read = new byte[MiB];
-        var all = new List<(string, bool)>();
+        var all = new List<(string?, bool)>();
         foreach (var at in WipeStream.Sample(target.Size))
         {
-            var got = read.AsSpan(0, target.Read(read, at));
+            int n;
+            try { n = target.Read(read, at); } catch (IOException) { all.Add((null, false)); continue; }
+            var got = read.AsSpan(0, n);
             all.Add((Convert.ToHexString(SHA256.HashData(got)), got.IsEmpty || !got.ContainsAnyExcept(got[0])));
         }
         return all;
@@ -246,19 +249,22 @@ public sealed class Wipe
         }
         Log("The drive says the erase is done.");
         Status = Status with { State = "checking", Phase = "Reading the same sample after the erase", Pct = 92 };
-        List<(string Hash, bool Empty)> after;
+        List<(string? Hash, bool Empty)> after;
         using (var again = target.Again()) after = Samples(again);
-        int meaningful = 0, unchanged = 0;
+        int meaningful = 0, unchanged = 0, unread = 0;
         for (var i = 0; i < before.Count; i++)
         {
+            if (before[i].Hash is null || after[i].Hash is null) { unread++; continue; }
             if (before[i].Empty) continue;
             meaningful++;
             if (before[i].Hash == after[i].Hash) unchanged++;
         }
-        checks.Add(meaningful == 0 ? $"Sample: all {before.Count} places were already empty before the erase, so the check cannot tell; the drive reported success."
+        var skipped = unread > 0 ? $" {unread} of {before.Count} places could not be read, so they were not compared." : "";
+        checks.Add((meaningful == 0 && unread > 0 ? "Sample: no place that held data could be read both before and after the erase, so the check cannot tell; the drive reported success."
+            : meaningful == 0 ? $"Sample: all {before.Count} places were already empty before the erase, so the check cannot tell; the drive reported success."
             : unchanged == 0 ? $"Sample: {meaningful} of {before.Count} places held data before the erase; none of them came back unchanged. PASSED."
-            : $"Sample: {unchanged} of {meaningful} places that held data came back UNCHANGED. FAILED: the drive did not really erase.");
-        Log($"Sample check: {meaningful} places held data, {unchanged} unchanged.");
+            : $"Sample: {unchanged} of {meaningful} places that held data came back UNCHANGED. FAILED: the drive did not really erase.") + skipped);
+        Log($"Sample check: {meaningful} places held data, {unchanged} unchanged, {unread} could not be read.");
         target.Release(Log);
         if (unchanged > 0)
         {
@@ -266,7 +272,7 @@ public sealed class Wipe
             return;
         }
         Status = Status with { Pct = 100 };
-        End("done", "WIPED", $"Wiped in {Took}. {checks[0]}");
+        End("done", meaningful == 0 && unread > 0 ? "WIPED, SAYS THE DRIVE (it could not be checked)" : "WIPED", $"Wiped in {Took}. {checks[0]}");
     }
 
     /// <summary>Tests only: a drive that erases itself, played on a file.</summary>

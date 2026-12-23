@@ -18,7 +18,9 @@ public static class LitmusReport
     public static string Speed(double mbs) => mbs.ToString(inv) + " MB/s";
 
     /// <summary>One line for the window and the report.</summary>
-    public static string Verdict(LitmusProbeResult? probe, LitmusFillResult? fill) => (probe?.Verdict, fill?.Verdict) switch
+    public static string Verdict(LitmusProbeResult? probe, LitmusFillResult? fill) => Found(probe, fill) + (probe is { Restored: false, RestoreNote.Length: > 0 } ? " WARNING: what the quick probe wrote over was not all put back as it was, so files on the drive may be damaged." : "");
+
+    private static string Found(LitmusProbeResult? probe, LitmusFillResult? fill) => (probe?.Verdict, fill?.Verdict) switch
     {
         ("fake", _) => $"FAKE: it says {Litmus.Size(probe!.Claimed)} but only holds about {Litmus.Size(probe.Real)}. Do not store anything important on it. You can make it usable at its real size.",
         ("damaged", _) => "DAMAGED: part of it does not keep what is written. Do not store files you need on it.",
@@ -27,7 +29,7 @@ public static class LitmusReport
         (_, "good") => "GOOD: the size is real and all the free space read back correctly.",
         (_, "bad") => "DAMAGED: the free space does not keep what is written. Do not store files you need on it.",
         (_, "stopped") => "The size is real; the full test was stopped before the end.",
-        (_, "error") => "The size is real; the full test could not finish.",
+        (_, "error") => $"NOT FINISHED: the full test stopped on an error ({fill!.Error.TrimEnd('.')}). The drive may be failing, or it was taken out. Do not trust it before a full test has finished.",
         (_, "nospace") => "The size is real; there was no free space for a full test.",
         ("real", _) => "REAL SIZE: every place tested kept what was written. The full test checks every byte.",
         _ => "",
@@ -67,7 +69,7 @@ public static class LitmusReport
                 l.Add("  Changed:    " + Litmus.Size(fill.Changed));
             }
             if (fill.FirstBad >= 0) l.Add($"  Bad from:   about {Litmus.Size(fill.FirstBad)} into the test data");
-            l.Add($"  Time:       {Duration(fill.Seconds)}; test files deleted: {fill.Removed}");
+            l.Add($"  Time:       {Duration(fill.Seconds)}; {(fill.NotRemoved.Length > 0 ? "NOT all test files were deleted" : $"test files deleted: {fill.Removed}")}");
             l.AddRange(fill.Log.Select(t => "  - " + t));
         }
         if (fix.Length > 0)

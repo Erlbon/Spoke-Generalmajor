@@ -236,7 +236,8 @@ public static partial class EffigiTools
         if (format == "lz4")
         {
             using var inside = LZ4Stream.Decode(file, leaveOpen: true);
-            try { read(inside); } catch (Exception e) when (e is InvalidDataException or InvalidOperationException) { throw new IOException(e.Message, e); }
+            // A damaged length in it comes as an ArgumentException.
+            try { read(inside); } catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException) { throw new IOException(e.Message, e); }
             return;
         }
         if (format == "bz2")
@@ -307,13 +308,14 @@ public static partial class EffigiTools
         if (code != 0) throw new IOException(said);
     }
 
-    /// <summary>Packs what "write" gives into a standard LZ4 frame (.img.lz4) with content size and XXH32 checksum.</summary>
+    /// <summary>Packs what "write" gives into a standard LZ4 frame (.img.lz4), with a checksum of all that is in it.</summary>
     internal static void PackLz4(Action<Stream> write, long size, string to, string level, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
         var settings = new LZ4EncoderSettings
         {
             CompressionLevel = level == "best" ? LZ4Level.L09_HC : level == "fast" ? LZ4Level.L00_FAST : LZ4Level.L03_HC,
+            ContentChecksum = true,
         };
         using var fs = new FileStream(Plain(to), FileMode.Create, FileAccess.Write, FileShare.None);
         using var lz4 = LZ4Stream.Encode(fs, settings, leaveOpen: false);

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using Generalmajor.Engine;
 
 namespace Generalmajor.App;
@@ -184,15 +185,15 @@ internal sealed class TestDiskForm : ToolForm, IPictures, ITdAsk
 
     string ITdAsk.CopyFolder() => Ask.Folder(this, "Where should the files be copied?", "Pick a folder on another disk or on the stick, not on the disk being read. New folder makes one.") ?? "";
 
-    bool ITdAsk.Write()
+    bool ITdAsk.Write(string want)
     {
         if (OffScreen) return false;
-        using var d = ConfirmBox();
+        using var d = ConfirmBox(want);
         return d.ShowDialog(this) == DialogResult.OK;
     }
 
     /// <summary>The table now and after, where the backup goes, and Write or Cancel.</summary>
-    private ToolForm ConfirmBox()
+    private ToolForm ConfirmBox(string want)
     {
         var (disk, found, sector) = (td.Cur!, td.Result!, td.Sector);
         var f = Dialog(Title + " - Write the partition table", 640, 400);
@@ -225,32 +226,33 @@ internal sealed class TestDiskForm : ToolForm, IPictures, ITdAsk
         var text = td.BackupLine + " The files themselves are not touched.";
         if (td.Kind == "deeper") text += " The deeper search runs once more before TestDisk writes (it takes about as long as the first time).";
         y += Put(Make.Label(text, dim: true), 20, y, 600).PreferredHeight + 18;
+        TextBox? box = null;
+        if (want.Length > 0)
+        {
+            var l = Put(Make.Label("To go ahead, type the disk number:  " + want), 20, y);
+            l.ForeColor = Theme.Gold;
+            box = Make.Input("", 120);
+            box.Location = new(20, y + l.PreferredHeight + 6);
+            f.Controls.Add(box);
+            y = box.Bottom + 16;
+        }
         var go = Button("Write", "write");
         (go.Edge, go.Location, go.DialogResult) = (Theme.Amber, new(20, y), DialogResult.OK);
         var no = Button("Cancel", "");
         (no.Location, no.DialogResult) = (new(go.Right + 8, y), DialogResult.Cancel);
         f.Controls.AddRange(go, no);
         (f.AcceptButton, f.CancelButton, f.ActiveControl) = (no, no, no);
+        if (box is not null)
+        {
+            go.Enabled = false;
+            box.TextChanged += (_, _) => go.Enabled = box.Text == want;
+            f.ActiveControl = box;
+        }
         f.ClientSize = new(640, y + 52);
         return f;
     }
 
-    bool ITdAsk.Typed(string question, string want)
-    {
-        if (OffScreen) return false;
-        using var f = Dialog(Title, 520, 200);
-        var l = Make.Label(question);
-        (l.MaximumSize, l.Location) = (new(480, 0), new(18, 16));
-        var box = Make.Input("", 120);
-        (box.BackColor, box.Location) = (Theme.SlateDark, new(18, 90));
-        var go = Button("Put it back", "undo");
-        (go.Location, go.DialogResult) = (new(18, 130), DialogResult.OK);
-        var no = Button("Cancel", "");
-        (no.Location, no.DialogResult) = (new(go.Right + 8, 130), DialogResult.Cancel);
-        f.Controls.AddRange(l, box, go, no);
-        f.CancelButton = no;
-        return f.ShowDialog(this) == DialogResult.OK && box.Text.Trim() == want;
-    }
+    bool ITdAsk.Typed(string question, string want) => !OffScreen && Ask.Confirm(this, Title, question.Split("\r\n\r\n"), want);
 
     // ---------------------------------------------------------------- building blocks
 
@@ -642,7 +644,7 @@ internal sealed class TestDiskForm : ToolForm, IPictures, ITdAsk
                 break;
             case "confirm":
             {
-                using var box = ConfirmBox();
+                using var box = ConfirmBox(td.Cur!.Number.ToString(CultureInfo.InvariantCulture));
                 box.Show(this);
                 Application.DoEvents();
                 box.SavePicture(Path.ChangeExtension(launch.Render, null) + "-ask.png");

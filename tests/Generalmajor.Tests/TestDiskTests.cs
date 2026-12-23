@@ -110,8 +110,8 @@ public sealed class TestDiskTests : IDisposable
         private bool Say(string q) { Asked.Add(q); return Yes; }
         public bool Go(string question) => Say(question);
         public bool WithoutBackup(string question) => Say(question);
-        public bool Write() => Say("write");
-        public bool Typed(string question, string want) => Say(question);
+        public bool Write(string want) => Say("write " + want);
+        public bool Typed(string question, string want) => Say($"{question} [{want}]");
         public string BackupFolder() { Asked.Add("backup folder"); return ""; }
         public string CopyFolder() => Copies;
     }
@@ -308,6 +308,7 @@ public sealed class TestDiskTests : IDisposable
     [InlineData("fixed-mirror", null, false, "the two copies still differ")]
     [InlineData("fixed-mft", false, false, "TestDisk made a different repair than the one shown")]
     [InlineData("failed", false, false, "The MFT was not mended")]
+    [InlineData("unsure", true, false, "It is not sure whether the MFT was mended")]
     public void The_MFT_is_mended_only_as_it_was_shown(string ran, bool? differs, bool ok, string said)
     {
         var (good, text) = TdSession.MftMended(new("fix-mirror"), new(ran), differs, @"Z:\saved");
@@ -750,17 +751,34 @@ public sealed class TestDiskTests : IDisposable
         Wait(s);
         Assert.True(s.Done!.Ok, s.Done.Text);
         Assert.StartsWith("Written and read back", s.Done.Text);
-        Assert.Equal(["write"], ask.Asked);
+        Assert.Equal(["write 71"], ask.Asked);
         Assert.Contains("partition_gpt,analyze,noconfirm,write", Calls);
         Assert.True(s.Backup!.CanRestore);
         Assert.Equal(after, File.ReadAllBytes(file));
 
         s.PutBack();
-        Assert.Contains("Put the old partition table back on Disk 71", ask.Asked[^1]);
+        Assert.Matches("(?s)^Put the old partition table back.*Disk 71 .*Type the disk number to confirm. \\[71\\]$", ask.Asked[^1]);
         Assert.True(s.Done.Ok, s.Done.Text);
         Wait(s);
         Assert.Equal(old, File.ReadAllBytes(file));
         Assert.Null(s.Backup);
+    }
+
+    [Theory]
+    [InlineData(true, true, "Read again, the partition table holds every partition")]
+    [InlineData(false, false, "The table was not written, or only in part")]
+    public void When_TestDisk_breaks_off_a_write_the_disk_tells_what_became_of_it(bool wrote, bool ok, string said)
+    {
+        var s = Session(Pretend(Image("d.img")), TestDisk(Lost, wrote ? Written.Replace(End, "") : "Partition table type: EFI GPT\n"));
+        s.Search();
+        Wait(s);
+        s.WriteTable();
+        if (wrote) Answer(Whole);
+        Wait(s);
+        Assert.Equal(ok, s.Done!.Ok);
+        Assert.StartsWith(said, s.Done.Text);
+        Assert.Contains("TestDisk did not finish as expected", s.Done.Text);
+        Assert.True(s.Backup!.CanRestore);
     }
 
     [Fact]
@@ -815,7 +833,7 @@ public sealed class TestDiskTests : IDisposable
         public string Asked = "";
         public bool Go(string question) => true;
         public bool WithoutBackup(string question) { Asked = question; return false; }
-        public bool Write() => true;
+        public bool Write(string want) => true;
         public bool Typed(string question, string want) => true;
         public string BackupFolder() => "";
         public string CopyFolder() => "";
@@ -924,7 +942,7 @@ public sealed class TestDiskTests : IDisposable
         s.MendBoot(p);
         Wait(s);
         Assert.True(s.Done!.Ok, s.Done.Text);
-        Assert.StartsWith("Mend the boot sector of the NTFS partition \"NEWVOL\"?", Assert.Single(ask.Asked));
+        Assert.Matches("(?s)^Mend the boot sector of the NTFS partition \"NEWVOL\".*\\[71\\]$", Assert.Single(ask.Asked));
         Assert.Equal(BootSector(), Get(file, Start * S, S));
         Assert.Equal("ok", s.Boot(p).First);
     }
@@ -982,7 +1000,7 @@ public sealed class TestDiskTests : IDisposable
         Assert.Equal(("mftdry", false), (s.Step, s.Writing));
         Wait(s);
         Assert.True(s.Done!.Ok, s.Done.Text);
-        Assert.Contains("Mend the MFT of the NTFS partition \"NEWVOL\"?", Assert.Single(ask.Asked));
+        Assert.Matches("(?s)Mend the MFT of the NTFS partition \"NEWVOL\".*\\[71\\]$", Assert.Single(ask.Asked));
         Assert.Equal(2, Directory.GetFiles(Path.Combine(dir, "work", "partbackups", "mft")).Length);
         Assert.False(s.MftDiffers(p));
     }

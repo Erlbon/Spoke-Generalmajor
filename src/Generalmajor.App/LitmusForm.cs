@@ -280,7 +280,7 @@ internal sealed class LitmusForm : ToolForm, IPictures
         if (probe is not { } p) c.Controls.Add(new LitmusRow("info", "Writes test blocks at chosen places and reads them back, to find how much the drive really holds. The files on it stay.", w));
         else
         {
-            var good = p.Verdict == "real";
+            var good = p is { Verdict: "real", Restored: true };
             c.Controls.Add(new LitmusRow(good ? "ok" : "bad", LitmusReport.Verdict(p, null), w, good ? Theme.Good : Theme.Bad, bold: true));
             if (p.Verdict is "fake" or "damaged" or "real") c.Controls.Add(new LitmusRow("size", $"Real size: about {Litmus.Size(p.Real)} of the {Litmus.Size(p.Claimed)} it says.", w));
             if (p.Kind == "wrap") c.Controls.Add(new LitmusRow("warn", $"It wraps round at {Litmus.Size(p.Module)}: what is written past that lands on top of the start, over the files already there.", w, Theme.Warn));
@@ -307,7 +307,8 @@ internal sealed class LitmusForm : ToolForm, IPictures
             c.Controls.Add(new LitmusRow(icon, LitmusReport.Verdict(null, f), w, colour, bold: true));
             if (f.FullRead) c.Controls.Add(new LitmusRow("fill", $"Read back: {Litmus.Size(f.Good)} good, {(f.Over > 0 ? Litmus.Size(f.Over) : "nothing")} overwritten, {(f.Changed > 0 ? Litmus.Size(f.Changed) : "nothing")} changed.", w));
             if (f.FirstBad >= 0) c.Controls.Add(new LitmusRow("warn", $"Bad from about {Litmus.Size(f.FirstBad)} into the test data.", w, Theme.Warn));
-            c.Controls.Add(new LitmusRow("speed", $"Wrote {Litmus.Size(f.Written)} at {LitmusReport.Speed(f.WriteMBs)}{(f.FullRead ? ", read at " + LitmusReport.Speed(f.ReadMBs) : "")}, in {LitmusReport.Duration(f.Seconds)}. Test files removed.", w));
+            c.Controls.Add(new LitmusRow("speed", $"Wrote {Litmus.Size(f.Written)} at {LitmusReport.Speed(f.WriteMBs)}{(f.FullRead ? ", read at " + LitmusReport.Speed(f.ReadMBs) : "")}, in {LitmusReport.Duration(f.Seconds)}.{(f.NotRemoved.Length == 0 ? " Test files removed." : "")}", w));
+            if (f.NotRemoved.Length > 0) c.Controls.Add(new LitmusRow("warn", $"Not all test files could be removed: {f.NotRemoved} Delete them yourself.", w, Theme.Warn));
         }
         else
         {

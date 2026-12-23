@@ -67,6 +67,15 @@ public sealed class LitmusTests : IDisposable
     }
 
     [Fact]
+    public void A_probe_whose_blocks_did_not_go_back_says_so()
+    {
+        var r = new LitmusProbeResult { Verdict = "real", Restored = false, RestoreNote = "Put back 60 saved blocks; 2 did not read back the same." };
+        Assert.Contains("not all put back", LitmusReport.Verdict(r, null));
+        r.Restored = true;
+        Assert.DoesNotContain("WARNING", LitmusReport.Verdict(r, null));
+    }
+
+    [Fact]
     public void A_drive_too_small_to_probe_is_not_written()
     {
         var f = Filled("small.bin", 2 * MB);
@@ -249,6 +258,27 @@ public sealed class LitmusTests : IDisposable
             Assert.True(r is { WriteMBs: > 0, ReadMBs: > 0 });
         }
         Assert.False(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public void A_fill_test_that_breaks_off_says_why()
+    {
+        using var store = new LitmusPretendStore(new Watched(new LitmusFileDevice(new(Filled("gone.bin", 24 * MB), 24 * MB), 24 * MB)) { GoneAfter = 3 });
+        var r = LitmusFill.Run(store, 8 * MB, MB, 2 * MB);
+        Assert.Equal("error", r.Verdict);
+        Assert.Contains("stopped on an error (The device is not ready)", LitmusReport.Verdict(Probed("real", Stick_), r));
+    }
+
+    [Fact]
+    public void Test_files_that_stay_are_told()
+    {
+        using var store = new LitmusFolderStore(dir);
+        FileStream? held = null;
+        var r = LitmusFill.Run(store, MB, MB, 0, MB, p => held ??= p.Writing ? null : new(Path.Combine(store.Folder, "0001.fc"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        held!.Dispose();
+        Assert.Equal("good", r.Verdict);
+        Assert.Contains("test files are still in " + store.Folder, r.NotRemoved);
+        Assert.Equal(1, store.Remove());
     }
 
     [Fact]
@@ -550,6 +580,16 @@ public sealed class LitmusTests : IDisposable
         Refused("this journal belongs to a drive of another size", Job(LitmusWork.Restore, Drive(other), new OneDisk(other), hands, journal: journal), hands);
 
         Refused("The code was not typed.", Job(LitmusWork.Restore, Drive(d), new OneDisk(d), hands, typed: "", journal: journal), hands);
+
+        // A drive that does not keep them: said, and nothing of what was saved is lost.
+        var spare = Path.Combine(dir, "spare.journal");
+        File.Copy(journal, spare);
+        var losing = new Hands(f, 16 * MB) { Wrap = x => new Watched(x) { Dead = (0, 16 * MB) } };
+        s = Job(LitmusWork.Restore, Drive(d), new OneDisk(d), losing, journal: spare).Run();
+        Assert.Equal("failed", s.State);
+        Assert.Contains("saved blocks did not read back as they were saved", s.Message);
+        Assert.False(File.Exists(spare));
+        Assert.Equal(kept, Hash(Assert.Single(Directory.GetFiles(dir, "spare.journal.not-back-*"))));
 
         s = Job(LitmusWork.Restore, Drive(d), new OneDisk(d), hands, journal: journal).Run();
         Assert.Equal("done", s.State);

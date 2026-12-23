@@ -131,6 +131,9 @@ public static class PartBackup
         return false;
     }
 
+    /// <summary>Sector 0 is an MBR with partitions and no 0xEE: Windows goes by it, whatever an old GPT on the disk says.</summary>
+    private static bool MbrInUse(byte[] head) => head[510] == 0x55 && head[511] == 0xAA && Enumerable.Range(0, 4).Select(e => head[450 + 16 * e]).ToList() is var types && !types.Contains(0xEE) && types.Exists(t => t != 0);
+
     /// <summary>The first folder that is not on this disk: a backup there could go with what it is a backup of. Empty when there is none.</summary>
     public static string FolderFor(Disk d, IEnumerable<string> folders) =>
         folders.FirstOrDefault(f => !d.Letters.Contains(f[..1], StringComparer.OrdinalIgnoreCase)) ?? "";
@@ -169,7 +172,9 @@ public static class PartBackup
             var last = Check(tail, (int)(t.Size - ss - tailAt), tailAt, ss);
             var seen = protective || head.AsSpan(ss, 8).SequenceEqual("EFI PART"u8);
             void End() => areas.Add(new() { File = "tail.bin", FileOffset = last.EntriesAt - tailAt, DiskOffset = last.EntriesAt, Length = t.Size - last.EntriesAt });
-            if (first.Ok)
+            var old = MbrInUse(head) && (first.Ok || seen);
+            if (old) notes.Add("Traces of an old GPT are on this disk too. The MBR is the table in use, so that is what is saved for restore.");
+            if (first.Ok && !old)
             {
                 style = "GPT";
                 if (first.EntriesAt < 2 * ss) throw new InvalidDataException($"primary GPT entries start inside the header ({first.EntriesAt})");
@@ -177,7 +182,7 @@ public static class PartBackup
                 if (last.Ok) End(); else notes.Add($"Backup GPT at the end of the disk not usable ({last.Why}): only the primary table is saved for restore.");
                 dynamic = Dynamic(head, first);
             }
-            else if (seen && last.Ok)
+            else if (seen && last.Ok && !old)
             {
                 style = "GPT";
                 notes.Add($"Primary GPT damaged when saved ({first.Why}): it was rebuilt from the backup GPT at the end of the disk.");
@@ -197,7 +202,7 @@ public static class PartBackup
                 End();
                 dynamic = Dynamic(tail, last);
             }
-            else if (seen)
+            else if (seen && !old)
             {
                 style = "GPT-damaged";
                 notes.Add($"GPT damaged in both copies (primary: {first.Why}; backup: {last.Why}). The raw first and last MiB are saved; there is nothing safe to restore.");
@@ -328,6 +333,7 @@ public static class PartBackup
                 if (d.Letters.Contains(Path.GetFullPath(folder)[..1].ToUpperInvariant())) return No("the backup itself is on this disk.");
             }
             if (info.Restore is not { Count: > 0 }) return No($"the backup holds no partition table that can be put back ({info.Style}).");
+            if (info.Style == "GPT" && MbrInUse(File.ReadAllBytes(Path.Combine(folder, "head.bin")))) return No("the backup took an old GPT for the disk's table, while its MBR was in use. Putting it back could overwrite files at the end of the disk.");
             List<Step> plan;
             try { plan = Plan(info, t, folder); }
             catch (Exception e) when (e is InvalidDataException or IOException) { return No($"this backup cannot be used safely on this disk. Details in {Pc.Log(LogName, "Not restored (restore plan refused): " + e.Message)}."); }

@@ -34,7 +34,7 @@ public sealed partial class EffigiJob
         else if (to.IsImageTarget)
         {
             if (old.Style == "GPT") CheckTable(Add);
-            Add("Image file", true, "an exact copy of the From disk (disk IDs not changed)");
+            Add("Image file", true, ReadsBack(to) ? $"a copy of the used space of the From disk, {readBack} (disk IDs not changed)" : "a copy of the used space of the From disk (disk IDs not changed)");
         }
         else AfterDisk(Add);
 

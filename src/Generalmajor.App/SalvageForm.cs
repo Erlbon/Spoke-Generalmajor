@@ -482,7 +482,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
         }
         c.Controls.Add(new SalvageRow("info", "Second try for missing files. PhotoRec recognises file types by their content and saves them without names or folders.", w));
         if (carved is { Error.Length: > 0 } failed) c.Controls.Add(new SalvageRow("bad", failed.Error, w, Theme.Bad));
-        else if (carved is { } r)
+        if (carved is { } r && (r.Error.Length == 0 || r.Total > 0))
         {
             c.Controls.Add(new SalvageRow(r.Total > 0 ? "ok" : "bad", $"PhotoRec found {r.Total} files, {Words.Size(r.Bytes)}{(r is { Stopped: true, Full: false } ? " (stopped before the end)" : "")}.", w, r.Total > 0 ? Theme.Good : Theme.Bad, bold: true));
             if (r.Full) c.Controls.Add(new SalvageRow("warn", "The place the files go is full, so PhotoRec stopped before the end. The files found so far are saved.", w, Theme.Bad));

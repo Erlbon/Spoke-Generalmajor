@@ -7,10 +7,14 @@ Because it imports GPL-3 code, this file is GPL-3.0-or-later too (the rest of Ia
 Runs on the stick's embeddable Python 3.13 (PEroxide engine). Its python313._pth ignores PYTHONPATH and the script's
 folder, so the engine folder is put on sys.path below. Start it with -I.
 
+Changed in Generalmajor (23 Dec 2026; Ianitor's own copy does not have this): a restored file with blocks that could not
+be read is named as damaged; probe knows disks whose sectors are not 512 bytes (--sector, or a GPT found at 4096), and
+says the size it went by.
+
 Commands (every command writes JSON lines on stdout, and --status <file> is rewritten atomically about twice a second;
 a --stop <file> that appears stops a scan or a restore):
 
-  probe   <source> [--size N]
+  probe   <source> [--size N] [--sector N]
           the partition table (MBR or GPT, or none) and the file system in each partition (NTFS, FAT32, exFAT ...)
   scan    <source> --state <file> --tree <file> [--size N] [--resume]
           reads every sector, feeds the engine, saves its own state to --state as it goes (819A: continue after a
@@ -289,7 +293,7 @@ def _guid(b):
     return "%08X-%04X-%04X-%s-%s" % (d1, d2, d3, b[8:10].hex().upper(), b[10:16].hex().upper())
 
 
-def probe(src):
+def probe(src, sector=SECTOR):
     src.seek(0)
     mbr = src.read(512)
     parts = []
@@ -299,13 +303,19 @@ def probe(src):
         types = [e[4] for e in entries]
         if 0xEE in types:
             table = "GPT"
-            src.seek(512)
+            src.seek(sector)
             hdr = src.read(512)
+            if hdr[0:8] != b"EFI PART" and sector == SECTOR:
+                # an image does not say what sectors its disk had
+                src.seek(4096)
+                hdr = src.read(512)
+                if hdr[0:8] == b"EFI PART":
+                    sector = 4096
             if hdr[0:8] == b"EFI PART":
                 lba = int.from_bytes(hdr[72:80], "little")
                 count = min(int.from_bytes(hdr[80:84], "little"), 256)
                 esize = int.from_bytes(hdr[84:88], "little") or 128
-                src.seek(lba * 512)
+                src.seek(lba * sector)
                 raw = src.read(count * esize)
                 for i in range(count):
                     e = raw[i * esize:(i + 1) * esize]
@@ -315,7 +325,7 @@ def probe(src):
                     last = int.from_bytes(e[40:48], "little")
                     t = _guid(e[0:16])
                     name = e[56:128].decode("utf-16-le", "replace").split("\x00")[0]
-                    parts.append({"number": i + 1, "offset": first * 512, "size": (last - first + 1) * 512,
+                    parts.append({"number": i + 1, "offset": first * sector, "size": (last - first + 1) * sector,
                                   "type": GPT_NAMES.get(t, t), "name": name})
         elif fs_name(mbr) == "":
             table = "MBR"
@@ -331,21 +341,21 @@ def probe(src):
                     seen = set()
                     while ebr and ebr not in seen and len(seen) < 64:
                         seen.add(ebr)
-                        src.seek(ebr * 512)
+                        src.seek(ebr * sector)
                         b = src.read(512)
                         if len(b) < 512 or b[510:512] != b"\x55\xaa":
                             break
                         l1, l2 = b[446:462], b[462:478]
                         if l1[4]:
                             ls = ebr + int.from_bytes(l1[8:12], "little")
-                            parts.append({"number": n, "offset": ls * 512,
-                                          "size": int.from_bytes(l1[12:16], "little") * 512,
+                            parts.append({"number": n, "offset": ls * sector,
+                                          "size": int.from_bytes(l1[12:16], "little") * sector,
                                           "type": "0x%02X" % l1[4], "name": ""})
                             n += 1
                         nxt = int.from_bytes(l2[8:12], "little")
                         ebr = start + nxt if l2[4] and nxt else 0
                     continue
-                parts.append({"number": i + 1, "offset": start * 512, "size": count * 512,
+                parts.append({"number": i + 1, "offset": start * sector, "size": count * sector,
                               "type": "0x%02X" % e[4], "name": ""})
     if table == "none" or (table == "MBR" and not parts and fs_name(mbr)):
         # no partition table: a file system across the whole disk (a "superfloppy" stick or card)
@@ -354,7 +364,7 @@ def probe(src):
         parts = [{"number": 1, "offset": 0, "size": src.size, "type": "whole disk", "name": ""}] if name != "empty" else []
     for p in parts:
         p["fs"] = fs_name_deep(src, p["offset"]) if p["offset"] + 4096 <= src.size else ""
-    return {"table": table, "size": src.size, "partitions": parts, "bad_blocks": src.bad_blocks}
+    return {"table": table, "size": src.size, "sector": sector, "partitions": parts, "bad_blocks": src.bad_blocks}
 
 
 # ---------------------------------------------------------------------------
@@ -787,6 +797,7 @@ def cmd_restore(src, out, state_path, select_path, out_dir, report_path):
             break
         shown = "\\".join(rel)
         catch.msgs = []
+        unread = src.bad_blocks
         try:
             content = node.get_content(part)
         except Exception as exc:  # pylint: disable=W0703
@@ -834,7 +845,7 @@ def cmd_restore(src, out, state_path, select_path, out_dir, report_path):
             pass
         problems = [m for lv, m in catch.msgs if "Failed to read" in m or "Missing part" in m or "overlap" in m]
         rec = {"path": os.path.relpath(target, out_dir), "size": nbytes}
-        if problems or (node.size and nbytes != int(node.size)):
+        if problems or src.bad_blocks > unread or (node.size and nbytes != int(node.size)):
             rec["why"] = "parts could not be read and are zeros or missing"
             damaged.append(rec)
         restored.append(rec)
@@ -849,6 +860,8 @@ def cmd_restore(src, out, state_path, select_path, out_dir, report_path):
         write_report(report_path, src, res)
         res["report"] = report_path
     msg = "%d of %d files restored" % (len(restored), len(jobs))
+    if damaged:
+        msg += "; %d may be damaged" % len(damaged)
     if failed:
         msg += "; %d could not be restored" % len(failed)
     if stopped:
@@ -910,7 +923,7 @@ def main():
     try:
         src = AlignedSource(source, int(size) if size else None)
         if cmd == "probe":
-            res = probe(src)
+            res = probe(src, int(_arg("--sector") or SECTOR))
             out.line(dict(res, event="probe"))
             n_parts = len(res["partitions"])
             out.finish("done", "%d partition%s" % (n_parts, "" if n_parts == 1 else "s"), res)

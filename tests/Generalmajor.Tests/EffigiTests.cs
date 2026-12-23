@@ -732,6 +732,38 @@ public sealed partial class EffigiTests : IDisposable
         Same(o.AsSpan((int)RecAt, (int)RecSize), n.AsSpan((int)back.Plan!.Move!.To, (int)RecSize));
     }
 
+    [Theory]
+    [InlineData("img")]
+    [InlineData("vhd")]
+    public void An_image_is_read_back_when_asked_also_after_a_stop(string format)
+    {
+        var s = Two();
+        var volumes = Volume(dir);
+        var ask = Ask(s) with { New = null, NewImage = Path.Combine(dir, "made." + format), Volumes = () => volumes, Verify = true };
+        EffigiStep Step(EffigiJob j) => j.Steps.Single(x => x.Step == "Copy read back");
+
+        // Stopped on the way: the first part's checksums are kept.
+        using var stop = new CancellationTokenSource();
+        var first = new EffigiJob(s, ask) { Open = Pretend.FromLater((at, _) => { if (at >= WinAt) stop.Cancel(); }) };
+        Assert.StartsWith("stopped: ", Run(first, stop.Token));
+        var second = new EffigiJob(s, ask);
+        Assert.StartsWith("done: ", Run(second));
+        Assert.Equal(first.Folder, second.Folder);
+        Assert.EndsWith("the same as what was read from the From disk", Step(second).Message);
+        Assert.StartsWith(Words.Size(second.Progress.Rescued), Step(second).Message);
+
+        // A byte of the first part that did not land.
+        using (var f = File.OpenHandle(ask.NewImage, FileMode.Open, FileAccess.ReadWrite)) RandomAccess.Write(f, [0x77], EfiAt + 5000);
+        var third = new EffigiJob(s, ask);
+        Assert.Contains("these steps failed: Copy read back", Run(third));
+        Assert.Contains("DIFFERENT", Step(third).Message);
+
+        // Not asked for, and so said.
+        var plain = new EffigiJob(s, ask with { Verify = false, NewImage = Path.Combine(dir, "plain." + format) });
+        Assert.StartsWith("done: ", Run(plain));
+        Assert.Contains("not read back and compared", plain.Steps.Single(x => x.Step == "Image file").Message);
+    }
+
     [Fact]
     public void One_image_file_into_another()
     {
@@ -1218,6 +1250,21 @@ public sealed partial class EffigiTests : IDisposable
         var backLz4 = Path.Combine(dir, "back-lz4.img");
         Assert.StartsWith("done: ", Run(new EffigiJob(Storage(), new() { Old = dLz4, NewImage = backLz4, Root = Path.Combine(dir, "c2"), Volumes = () => vols })));
         Same(raw, File.ReadAllBytes(backLz4));
+
+        // Damaged later: a byte that is stored as it is unpacks without an error, so only the checksum can tell.
+        var noise = new byte[1 << 20];
+        new Random(5).NextBytes(noise);
+        EffigiTools.PackLz4(s => s.Write(noise), noise.Length, lz4, "fast", default);
+        Assert.Equal(noise.Length, EffigiTools.PackedSize(lz4, "lz4"));
+        var packed = File.ReadAllBytes(lz4);
+        // The middle is a block's length; 100 further on is data.
+        foreach (var at in new[] { packed.Length / 2, packed.Length / 2 + 100 })
+        {
+            packed[at] ^= 1;
+            File.WriteAllBytes(lz4, packed);
+            Assert.ThrowsAny<IOException>(() => EffigiTools.PackedSize(lz4, "lz4"));
+            packed[at] ^= 1;
+        }
 
         // .img.bz2 -> .img
         var bz2 = Path.Combine(dir, "disk.img.bz2");
