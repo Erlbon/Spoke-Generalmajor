@@ -179,6 +179,9 @@ public sealed unsafe partial class EffigiMedium : IEffigiMedium
             : (false, $"The copy tool and Windows do not see the same data on disk {d.Number}, so nothing was copied. Unplug extra disks, press Look again and try once more. (Details: {string.Join(", ", bad)}; {d.Target}.)");
     }
 
+    /// <summary>Windows lets go of what it holds of a closed file in memory, so that the next read comes from the disk.</summary>
+    internal static void Forget(string file) => File.OpenHandle(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, (FileOptions)0x20000000).Dispose();
+
     /// <summary>Parts of the file that are never written take no room. Where the file system has no sparse files it changes nothing.</summary>
     internal static unsafe void MakeSparse(string file, bool sparse = true)
     {

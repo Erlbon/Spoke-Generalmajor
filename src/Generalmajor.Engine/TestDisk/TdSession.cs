@@ -12,8 +12,8 @@ public interface ITdAsk
     /// <summary>Go on without a backup? Yes or no.</summary>
     bool WithoutBackup(string question);
 
-    /// <summary>The table now and after, and Write or Cancel.</summary>
-    bool Write();
+    /// <summary>The table now and after, and Write or Cancel. True only when exactly this was typed; an image file asks for nothing.</summary>
+    bool Write(string want);
 
     /// <summary>True only when exactly this was typed.</summary>
     bool Typed(string question, string want);
@@ -437,6 +437,11 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
 
     // ---------------------------------------------------------------- writing
 
+    /// <summary>What is typed before a disk is written to. A file the user opened has no disk number.</summary>
+    private string Want => TdDisks.IsFile(Cur!) ? "" : Cur!.Number.ToString(CultureInfo.InvariantCulture);
+
+    private bool Sure(string question) => Want is { Length: > 0 } n ? ask.Typed($"{question}\r\n\r\n{TdDisks.Line(Cur!)}\r\n\r\nType the disk number to confirm.", n) : ask.Go(question);
+
     public void WriteTable()
     {
         if (Busy || Cur is null || Result is null || ToWrite.Count == 0) return;
@@ -444,7 +449,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
         if (TdTable.Overlap(Planned) is { Length: > 0 } both) { Say($"Nothing was written: {both} overlap, so both cannot be in the table. Untick one of them.", true); return; }
         var left = Ticks.Where(t => !t.InTable && !t.On).ToList();
         if (left.Exists(t => t.DropNo <= 0)) { Say("Nothing was written: this TestDisk cannot leave a find out of the table. Tick every find, or use the full TestDisk.", true); return; }
-        if (Refused() || !ask.Write()) return;
+        if (Refused() || !ask.Write(Want)) return;
         if (!SaveTable("TestDisk-I: before writing the partition table", out var saved)) { Say("Nothing was written."); return; }
         // The question and the backup took time.
         if (Refused()) return;
@@ -459,7 +464,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
         var dir = BackupFolder();
         if (dir.Length == 0) { if (!NoteBad) Say("Nothing was written: no folder was chosen for the saved sectors.", true); return; }
         folder = Path.Combine(dir, "bootsectors");
-        if (!ask.Go($"Mend the boot sector of the NTFS partition {p.Called(Sector)}? NTFS keeps a backup copy of it in the partition's last sector; that copy is put over the broken one. Both are saved first, to {folder}.")) return;
+        if (!Sure($"Mend the boot sector of the NTFS partition {p.Called(Sector)}? NTFS keeps a backup copy of it in the partition's last sector; that copy is put over the broken one. Both are saved first, to {folder}.")) return;
         var no = NumberOf(p);
         if (Table == "gpt" || no == 0)
         {
@@ -499,7 +504,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
         var dir = BackupFolder();
         if (dir.Length == 0) { if (!NoteBad) Say("Nothing was written: no folder was chosen for the saved sectors.", true); return; }
         folder = Path.Combine(dir, "bootsectors");
-        if (!ask.Go($"{plan.Text}\r\n\r\nWrite this boot sector, and its backup copy, on the partition {p.Called(Sector)}? The partition table is saved first, and the old boot sectors to {folder}. The disk is taken offline while it is written, and checked after.")) return;
+        if (!Sure($"{plan.Text}\r\n\r\nWrite this boot sector, and its backup copy, on the partition {p.Called(Sector)}? The partition table is saved first, and the old boot sectors to {folder}. The disk is taken offline while it is written, and checked after.")) return;
         if (!SaveTable("TestDisk-I: before rebuilding a boot sector", out var saved)) { Say("Nothing was written."); return; }
         if (Refused()) return;
         Backup = saved;
@@ -528,7 +533,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
     {
         var p = part!;
         if (!plan.CanFix) { Say(plan.Text, true); ForgetLooks(); return; }
-        if (!ask.Go($"{plan.Text}\r\n\r\nMend the MFT of the NTFS partition {p.Called(Sector)}? The partition table and both MFT areas are saved first (the areas to {folder}). The disk is taken offline while it is written, and checked after.")) return;
+        if (!Sure($"{plan.Text}\r\n\r\nMend the MFT of the NTFS partition {p.Called(Sector)}? The partition table and both MFT areas are saved first (the areas to {folder}). The disk is taken offline while it is written, and checked after.")) return;
         if (!SaveTable("TestDisk-I: before mending the MFT", out var saved)) { Say("Nothing was written."); return; }
         if (Refused()) return;
         Backup = saved;
@@ -552,7 +557,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
             if (!ask.Typed($"This disk reports no serial number, so Ianitor cannot be sure it is the same disk. Type its size in GB ({gb}) to put the old table back.", gb)) return;
             typed = true;
         }
-        else if (!ask.Go($"Put the old partition table back on {TdDisks.Line(d)}? The table as it is now is saved first.")) return;
+        else if (!Sure($"Put the old partition table back on this disk? The table as it is now is saved first.")) return;
         if (Refused()) return;
         var r = Noted(d, Words.Doing("restore"), () => PartBackup.Restore(b.Folder, Target, storage, typed));
         Done = new(r.Ok, r.Message);

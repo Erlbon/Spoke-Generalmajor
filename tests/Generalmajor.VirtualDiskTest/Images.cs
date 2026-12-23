@@ -12,7 +12,7 @@ internal sealed class Images(string root, string tools, Action<string> say, Acti
 
     public bool Go(string question) { say("      asked: " + question.ReplaceLineEndings(" ")); return true; }
     public bool WithoutBackup(string question) => false;
-    public bool Write() => true;
+    public bool Write(string want) => true;
     public bool Typed(string question, string want) => true;
     public string BackupFolder() => Path.Combine(Work, "saved");
     public string CopyFolder() => Directory.CreateDirectory(copied = Path.Combine(Work, $"copied {++copies} blåbær")).FullName;

@@ -427,7 +427,7 @@ internal sealed class ViperForm : ToolForm, IPictures
         foreach (var s in cards.Values.Where(s => s.Mode == Mode.Countdown).ToList())
         {
             s.Consent.Stop();
-            s.Note = "The countdown was stopped because a question was opened: its STOP button could not be pressed. Nothing was written.";
+            lines = [.. lines, $"The countdown of disk {s.Number} was stopped, because its STOP button cannot be pressed while this question is open. Nothing was written to it."];
             Show(s, Mode.Idle);
         }
         return ViperMake.Question(this, title, lines, ok, cancel);

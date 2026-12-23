@@ -836,7 +836,7 @@ internal sealed class DisksPanel : Panel
         if (d.Style == "MBR" && !p.IsActive)
             Button("Set active", "flag", () =>
             {
-                if (MayChange(d) && Ask.Confirm(owner, "Set partition active", [$"Partition {at} on disk {n} will be marked active.", "On an MBR boot disk the BIOS boots the active partition.", BackupLine(d)]))
+                if (MayChange(d) && Ask.Confirm(owner, "Set partition active", [$"Partition {at} on disk {n} will be marked active.", d.Line, "On an MBR boot disk the BIOS boots the active partition.", BackupLine(d), "Type the disk number to confirm."], n.ToString(CultureInfo.InvariantCulture), "Set active"))
                     Do(d, p, "active", $"Partition {at} set active.", () => storage.SetActive(n, at), $"Set partition {at} active");
             }, why: why);
         Button("Delete...", "delete", () =>

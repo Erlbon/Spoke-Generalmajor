@@ -4,7 +4,7 @@ Disk Generalmajor and its tools for [Roda](https://github.com/Erlbon/Roda): the 
 
 `Generalmajor.exe` is one self-contained file for 64-bit Windows 10 or 11; the PC needs no .NET. A release has a setup, `GeneralmajorSetup`, which installs it for you alone without administrator, and a zip; Roda's Spoke manager knows both.
 
-**It can erase disks.** It opens without administrator rights and can then only look. *Restart as administrator* turns the changing buttons on. Anything that could lose data asks you to type the disk or drive first, and the partition table is saved before it is changed.
+**It can erase disks.** It opens without administrator rights and can then only look. *Restart as administrator* turns the changing buttons on. Anything that could lose data on a disk asks you to type the disk or drive first, and the partition table is saved before it is changed. Two things ask with a plain question: Litmus's size probe, which puts back what it writes over, and TestDisk-I's changes to an image file you opened.
 
 | Window | What it does | `--tool` |
 |---|---|---|
@@ -29,7 +29,7 @@ As in Ianitor, where each tool comes from: outside the rescue stick (IanitorPE),
 | Read | .vhd, .img (and .raw, .dd, .bin, .iso), split raw (.001, .002, …), .vhdx, .qcow2, .vmdk, .vdi, .hdd, .dmg, .ova, .simg, .qed, .qcow, bochs, cloop, .img.gz, .img.xz, .img.zst, .img.lz4, .img.bz2, .E01, .Ex01, .aff4, Clonezilla folders |
 | Made | .vhd, .img, .vhdx, .qcow2, .vmdk, .vdi, .hdd, .img.zst, .img.lz4, .E01, .Ex01, .aff4, Clonezilla folders |
 
-Every image is read back and compared before it is called done. When running as administrator against a physical disk, .vhdx is written directly as a dynamic VHDX via Windows VirtDisk (supporting both 512-byte and 4Kn disks without a raw working copy); other kinds that are not .vhd or .img go by way of a raw working file (or stream directly for .img.zst when space is tight). An .aff4 stores SHA-256 and SHA-512 hashes plus case metadata inside the file itself. An .E01 stores an MD5 of the disk and what was typed about the case; a text report beside it adds its SHA-256. Ex01 is experimental: its author, libewf, calls writing it work in progress. Clonezilla is experimental: the folders follow its published format, but no real Clonezilla has made or restored one for Effigi yet.
+An image that is converted or packed is read back and compared before it is called done. A copy of a disk's used space that goes straight into a .vhd, .img or .vhdx is compared only when you tick *Afterwards, read the copy back and compare it*: each piece is then compared with what was read from the disk. A copy of every byte has a tick of its own, which reads the disk a second time. When running as administrator against a physical disk, .vhdx is written directly as a dynamic VHDX via Windows VirtDisk (supporting both 512-byte and 4Kn disks without a raw working copy); other kinds that are not .vhd or .img go by way of a raw working file (or stream directly for .img.zst when space is tight). An .aff4 stores SHA-256 and SHA-512 hashes plus case metadata inside the file itself. An .E01 stores an MD5 of the disk and what was typed about the case; a text report beside it adds its SHA-256. Ex01 is experimental: its author, libewf, calls writing it work in progress. Clonezilla is experimental: the folders follow its published format, but no real Clonezilla has made or restored one for Effigi yet.
 
 ## Other programs it uses
 

@@ -123,6 +123,11 @@ internal sealed partial class EffigiForm
                 c.Controls.Add(Tick("Afterwards, compare the copy with the From disk (reads the From disk a second time)", verify, Theme.Ui, 26, on => verify = on));
                 c.Controls.Add(Dimmed("Only runs when the copy ended with nothing unreadable: a disk that is failing is never read twice."));
             }
+            else if (to is not null && EffigiJob.ReadsBack(to))
+            {
+                c.Controls.Add(Tick("Afterwards, read the copy back and compare it", verify, Theme.Ui, 0, on => verify = on));
+                c.Controls.Add(Dimmed("Each piece is compared with what was read from the From disk, which is not read again. It takes about as long as reading the image file. Without it, the copy is not checked."));
+            }
         }
         if (old is { ImageFile: "" }) c.Controls.Add(Plain(EffigiJob.HiddenText(old), "warn", Theme.Warn));
         if (old is null || to is null)

@@ -75,7 +75,7 @@ internal sealed partial class EffigiForm
             case "done-image":
                 (domain, copied, step) = (sample, sample, "done");
                 status = new(Message: Words.Size(total) + " copied.", Folder: folder, Steps:
-                    [Ok("Partition table check", "no problems found"), Ok("Image file", "an exact copy of the From disk (disk IDs not changed)"), Ok("Damaged files", "Every byte that was to be copied was read.")]);
+                    [Ok("Partition table check", "no problems found"), Ok("Image file", "a copy of the used space of the From disk, not read back and compared (disk IDs not changed)"), Ok("Damaged files", "Every byte that was to be copied was read.")]);
                 break;
             case "done-convert":
                 step = "done";

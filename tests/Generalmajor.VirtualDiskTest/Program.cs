@@ -238,6 +238,18 @@ try
         Is("files intact", Same(files, Hashes(Part(a).Letter)));
     });
 
+    Try("The name of another Windows, from its registry", () =>
+    {
+        var config = Directory.CreateDirectory(Part(a).Letter + @":\Windows\System32\config").FullName;
+        using (var save = Process.Start(new ProcessStartInfo("reg.exe", $"save HKLM\\SYSTEM \"{Path.Combine(config, "SYSTEM")}\" /y") { CreateNoWindow = true })!) save.WaitForExit();
+        string State() => string.Join("; ", new DirectoryInfo(config).GetFiles().OrderBy(f => f.Name).Select(f => $"{f.Name} {f.LastWriteTimeUtc.Ticks} {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f.FullName)))}"));
+        var before = State();
+        var name = OfflineHive.ComputerName(Part(a).Letter);
+        Is("it is read", name.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase), name);
+        Is("nothing on that disk has changed", before.Length > 0 && State() == before);
+        Is("the copy is gone", Directory.GetDirectories(Path.GetTempPath(), "generalmajor-hive*").Length == 0);
+    });
+
     Try("Offline and read-only", () =>
     {
         var l = Part(a).Letter;
@@ -460,13 +472,17 @@ try
 
     var vhd = Path.Combine(root, "copy.vhd");
     var img = Path.Combine(root, "copy.img");
-    made.AddRange([vhd, img]);
+    var vhdx = Path.Combine(root, "copy.vhdx");
+    made.AddRange([vhd, img, vhdx]);
     Try("Effigi: to image files", () =>
     {
-        var job = Run(new() { Old = E(a), NewImage = vhd, Fresh = true });
-        Is("to a .vhd", job.State == "done" && job.Steps.All(s => s.Ok), job.Message);
-        job = Run(new() { Old = E(a), NewImage = img, Fresh = true });
-        Is("to a .img", job.State == "done" && job.Steps.All(s => s.Ok), job.Message);
+        foreach (var file in new[] { vhd, img, vhdx })
+        {
+            var job = Run(new() { Old = E(a), NewImage = file, Fresh = true, Verify = true });
+            Is("to a " + Path.GetExtension(file), job.State == "done" && job.Steps.All(s => s.Ok), job.Message);
+            Is("read back, all of it", job.Steps.Any(s => s.Step == "Copy read back" && s.Message == $"{Words.Size(job.Progress.Rescued)} read back: the same as what was read from the From disk"));
+        }
+        Is("the .vhdx was written directly", EffigiJob.ReadsBack(EffigiImages.Stub(E(a), vhdx)));
     });
 
     foreach (var file in new[] { vhd, img })

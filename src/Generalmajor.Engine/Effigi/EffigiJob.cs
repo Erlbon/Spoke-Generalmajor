@@ -18,7 +18,7 @@ public sealed record EffigiRequest
     public bool EveryByte { get; init; }
     public bool Fresh { get; init; }
 
-    /// <summary>The From disk read a second time afterwards and compared with the copy.</summary>
+    /// <summary>Every byte: the From disk read a second time afterwards and compared with the copy. Used space into an image file (<see cref="EffigiJob.ReadsBack"/>): the copy read back and compared with what was read from the From disk.</summary>
     public bool Verify { get; init; }
 
     /// <summary>Goes on with the disks of an earlier run, without picking them again.</summary>
@@ -303,9 +303,10 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
         stopText = StoppedText;
         Offline();
         (long Rescued, long Bad) done;
+        using var sums = ask.Verify && !ask.EveryByte && ReadsBack(to) ? new EffigiSums(Path.Combine(folder, "copied.sums"), map) : null;
         using (var target = Open(to, true))
         {
-            var copier = new EffigiCopier(from, target, map, Plan.Domain, old.Sector) { Timeout = Timeout, Save = () => map.Save(mapFile) };
+            var copier = new EffigiCopier(from, target, map, Plan.Domain, old.Sector) { Timeout = Timeout, Save = () => { sums?.Save(); map.Save(mapFile); }, Copied = sums is null ? null : sums.Add };
             SetLive(true);
             foreach (var fast in new[] { true, false })
             {
@@ -333,6 +334,7 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
             if (hashing) Hash(from, target, end.Bad, stop);
         }
         EffigiImages.Finish(to);
+        if (sums is not null) ReadBack(sums, done.Rescued, stop);
 
         // ---- after the copy, on the To disk only
         Doing("Getting ready to copy");
@@ -487,6 +489,48 @@ public sealed partial class EffigiJob(IStorage storage, EffigiRequest ask)
         }
         Progress = before;
         stopText = StoppedText;
+    }
+
+    /// <summary>The kinds the copy is written straight into. The others are packed from a working copy.</summary>
+    public static bool ReadsBack(EffigiDisk to) => to.IsImageTarget && (EffigiImages.Own.Contains(to.ImageFormat) || to.DirectTarget);
+
+    private string readBack = "not read back and compared";
+
+    private void ReadBack(EffigiSums sums, long rescued, CancellationToken stop)
+    {
+        Doing("Reading the copy back to compare it");
+        stopText = "Stopped while reading the copy back. The copy is kept; press Go on to compare it again.";
+        var before = Progress;
+        var (ok, text) = (true, "");
+        var (compared, different, first) = (0L, 0L, -1L);
+        try
+        {
+            if (!to.DirectTarget) EffigiMedium.Forget(to.Target);
+            using var m = Open(to, false);
+            var b = new byte[1 << 20];
+            foreach (var s in sums.All())
+            {
+                stop.ThrowIfCancellationRequested();
+                m.Read(s.Out, b, s.Count);
+                compared += s.Count;
+                if (!SHA256.HashData(b.AsSpan(0, s.Count)).AsSpan().SequenceEqual(s.Hash))
+                {
+                    different += s.Count;
+                    if (first < 0) first = s.Out;
+                }
+                Progress = new(rescued, compared, 0);
+            }
+            var rest = rescued - compared;
+            ok = different == 0;
+            readBack = !ok ? "NOT the same as what was read from it"
+                : rest > 0 ? $"read back and compared, but for {Words.Size(rest)}" : "read back and compared";
+            text = !ok ? $"{Words.Size(different)} of the copy is DIFFERENT from what was read from the From disk (first at byte {first}). Do not use this copy."
+                : $"{Words.Size(compared)} read back: the same as what was read from the From disk" + (rest > 0 ? $". {Words.Size(rest)} was copied in an earlier run without this check, so it could not be compared" : "");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { (ok, readBack, text) = (false, "NOT compared", "the copy could not be read back: " + e.Message); }
+        Log("read back: " + text);
+        evidence.Add(new("Copy read back", ok, text));
+        Progress = before;
     }
 
     internal static string Ascii(string s)
