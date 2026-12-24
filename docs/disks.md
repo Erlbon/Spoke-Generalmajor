@@ -8,7 +8,7 @@ administrator rights you can only look: press **Restart as administrator** to tu
 Changes here are made on your real disks, also in your normal Windows.
 
 > [!NOTE]
-> These pages describe the newest code. In version 0.1.1 some questions have other words, and **Set active** does not ask
+> These pages describe version 0.1.2. In version 0.1.1 some questions have other words, and **Set active** does not ask
 > you to type the disk number.
 
 ## The questions
