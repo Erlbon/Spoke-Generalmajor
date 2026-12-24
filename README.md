@@ -54,7 +54,7 @@ On the rescue stick, these tools work on real disks.
 
 > [!WARNING]
 > Copy the files you need to another disk before you change anything. This program can erase whole disks. A format, a
-> wipe, and a copy onto a disk cannot be undone. No erased file goes to the Recycle Bin (the Trash on Linux and macOS).
+> wipe, and a copy onto a disk cannot be undone. No erased file goes to the Recycle Bin.
 
 - **Read the question before you type.** It names the disk or partition and says what is lost.
 - **Compare the model and the size with the disk you mean.** Windows can give a disk another number after a restart.
