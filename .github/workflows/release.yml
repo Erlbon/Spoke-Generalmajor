@@ -1,42 +1,112 @@
-# A release, built by GitHub from the tagged source: pushing the tag v0.1.0 makes release 0.1.0. Nothing else builds here.
-name: Release
+name: Test and release
 
+# Every pull request and every push to main: test, pack and start the program on Windows.
+# A push to main whose version (Directory.Build.props) has no tag yet: publish it as a release.
 on:
+  pull_request:
   push:
-    tags: ['v*']
+    branches: [main]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
+  test:
     runs-on: windows-latest
     timeout-minutes: 40
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          dotnet-version: '10.0.x'
-      - name: The tag is the version in Directory.Build.props
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Is this a new version?
+        id: version
         shell: pwsh
         run: |
-          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
-          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, but the version is $version." }
+          $version = "$(([xml](Get-Content Directory.Build.props)).Project.PropertyGroup[0].Version)".Trim()
+          if ($version -notmatch '^\d+(\.\d+){2,3}$') { throw "Directory.Build.props has no usable version: '$version'" }
+          $tag = git ls-remote --tags "https://github.com/$env:GITHUB_REPOSITORY" "refs/tags/v$version"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the tags.' }
+          $new = if ($tag) { 'false' } else { 'true' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "new=$new" >> $env:GITHUB_OUTPUT
+          "Version $version, new: $new" >> $env:GITHUB_STEP_SUMMARY
+          if ($new -eq 'true' -and -not (Select-String -SimpleMatch $version RELEASE-NOTES.md -Quiet)) {
+            throw "Version $version is new: write its release notes in RELEASE-NOTES.md and name the version there"
+          }
+
       - name: The programs in tools, for the tests
         run: dotnet publish src/Generalmajor.App -c Release -o publish
-      - run: dotnet test tests/Generalmajor.Tests -c Release
+
+      - name: Test
+        run: dotnet test tests/Generalmajor.Tests -c Release
         env:
           GENERALMAJOR_TOOLS: ${{ github.workspace }}\publish\tools
+
       - name: NSIS, for the setup
         shell: pwsh
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+
       - name: Pack
         shell: pwsh
         run: ./pack.ps1
-      - name: Release
+
+      - name: Start the packed program
         shell: pwsh
         env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./tests/Start-Packed.ps1 -Zip "release/Spoke-Generalmajor-$env:VERSION-win-x64.zip" -Version $env:VERSION -Exe Generalmajor.exe -Pictures "$env:RUNNER_TEMP/windows"
+
+      - name: Keep the picture of the window
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: ${{ runner.temp }}/windows
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && needs.test.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write   # only this job can publish, and it runs no code from the packages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Publish
+        env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.test.outputs.version }}
         run: |
-          gh release create $env:GITHUB_REF_NAME (Get-ChildItem release -File).FullName --verify-tag --title "Generalmajor $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes-file RELEASE-NOTES.md
-          if ($LASTEXITCODE -ne 0) { throw "gh failed ($LASTEXITCODE)" }
+          (cd release && sha256sum -c SHA256SUMS)
+          gh release create "v$VERSION" release/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Generalmajor $VERSION" \
+            --notes-file RELEASE-NOTES.md
