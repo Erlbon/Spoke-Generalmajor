@@ -76,5 +76,5 @@ If files are missing, press **Try PhotoRec for the rest**. PhotoRec finds photos
 disks that were not NTFS. The files lose their names and folders.
 
 > [!WARNING]
-> Do not press **Scan again** or **Start again** if you want to keep the saved scan. The program deletes that scan and reads
-> the disk from the beginning. Restored files stay.
+> Do not press **Scan again** or **Start again** if you want to keep the saved scan. The program asks first. If
+> you press **Delete and scan**, it deletes that scan and reads the disk from the beginning. Restored files stay.

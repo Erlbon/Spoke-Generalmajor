@@ -246,6 +246,18 @@ public sealed class SalvageTests : IDisposable
         Assert.Null(Real().Saved(dir));
     }
 
+    [Fact]
+    public void The_question_before_a_new_scan_says_what_is_lost()
+    {
+        var stopped = SavedScan.Loss(new(false, 42.3, "2026-12-03 10:12:44", false));
+        Assert.Contains("stopped at 42.3 %, saved 2026-12-03 10:12:44) is deleted", stopped[0]);
+        Assert.Contains("Go on from there", stopped[^1]);
+        var finished = SavedScan.Loss(new(true, 100, "2026-12-03 10:12:44", true));
+        Assert.Contains("finished, saved 2026-12-03 10:12:44) is deleted", finished[0]);
+        Assert.DoesNotContain("Go on from there", finished[^1]);
+        Assert.All([stopped, finished, SavedScan.Loss(null)], q => Assert.Contains("You cannot get it back.", q[0]));
+    }
+
     // ---- what was found
 
     private static SalvageTree Tree => SalvageTree.Load(Data("found.tree"));
