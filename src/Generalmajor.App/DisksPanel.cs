@@ -710,7 +710,7 @@ internal sealed class DisksPanel : Panel
             why = Regex.Replace(r.Message, @"^Partition table NOT saved:\s*", "");
         }
         var go = (bool)Invoke(() => Ask.Confirm(owner, "No backup of the partition table",
-            [$"Disk {d.Number}: the partition table could not be saved ({why.TrimEnd('.')}).", "Without a saved copy you cannot put the old table back if something goes wrong."], ok: "Continue without backup", cancelDefault: true));
+            [$"Disk {d.Number}: the partition table could not be saved ({why.TrimEnd('.')}).", d.Line, "Without a saved copy there is no way back: you cannot put the old table back if something goes wrong."], ok: "Continue without backup", cancelDefault: true));
         return go ? (true, "No table backup.") : (false, "");
     }
 
@@ -725,7 +725,7 @@ internal sealed class DisksPanel : Panel
         else
             Button("Take offline", "power", () =>
             {
-                if (MayChange(d) && Ask.Confirm(owner, "Take disk offline", [$"Disk {n} ({d.Name}) will go offline.", "Its drive letters disappear, and programs using it lose access, until you bring it online again. No files are changed.", .. StickLine(d)]))
+                if (MayChange(d) && Ask.Confirm(owner, "Take disk offline", [$"Disk {n} ({d.Name}, {Words.Size(d.Size)}) will go offline.", "Its drive letters disappear, and programs using it lose access, until you bring it online again. No files are changed.", .. StickLine(d)]))
                     Do(d, null, "offline", $"Disk {n} taken offline.", () => storage.SetOffline(n, true));
             }, why: Why("offline"));
         if (d.IsReadOnly)
@@ -738,7 +738,7 @@ internal sealed class DisksPanel : Panel
                 {
                     if (MayChange(d) && Ask.Confirm(owner, $"Initialise disk ({style})",
                         [
-                            $"Disk {n} ({d.Name}, {Words.Size(d.Size)}) will get a new, empty {style} partition table.", "If it has partitions now, they will disappear from the list and the disk will look empty. Use this only on a new or wiped disk.",
+                            $"Disk {n} ({d.Name}, {Words.Size(d.Size)}) will get a new, empty {style} partition table.", "Use this only on a new or wiped disk. If the disk held files, they become much harder to get back.", "Windows finds no readable partition table on this disk now, so there is usually no old table to put back afterwards.",
                             .. d.ForeignLines(), BackupLine(d), "Type the disk number to confirm.",
                         ], n.ToString(CultureInfo.InvariantCulture), "Initialise"))
                         Do(d, null, "init", $"Disk {n} initialised as {style}.", () => storage.Initialise(n, style == "GPT"), "Initialise " + style);
@@ -746,7 +746,7 @@ internal sealed class DisksPanel : Panel
         Button("New partition", "plus", () =>
         {
             if (MayChange(d) && Ask.Confirm(owner, "New partition",
-                [$"A new partition will fill the largest free space on disk {n} ({Words.Size(d.LargestFree)}).", d.Line, "It will be formatted NTFS and given the next free drive letter.", .. StickLine(d), BackupLine(d), "Type the disk number to confirm."], n.ToString(CultureInfo.InvariantCulture), "Create"))
+                [$"A new partition will fill the largest free space on disk {n} ({Words.Size(d.LargestFree)}).", d.Line, "It will be formatted NTFS and given the next free drive letter.", "If you want files back from a deleted partition in that free space, press Cancel: the format overwrites a part of them.", .. StickLine(d), BackupLine(d), "Type the disk number to confirm."], n.ToString(CultureInfo.InvariantCulture), "Create"))
                 Do(d, null, "newpart", $"New partition created on disk {n}.", () => storage.NewPartition(n), "New partition");
         }, off: d.IsRaw || d.LargestFree <= 10 << 20, why: Why("newpart"));
         Button("Restore partition table...", "recover", () => RestoreTable(d), why: Why("restore"));
@@ -778,7 +778,8 @@ internal sealed class DisksPanel : Panel
         if (!Ask.Confirm(owner, "Restore partition table",
             [
                 $"The partition table of disk {n} will be put back as it was: {pick.Text}.", d.Line,
-                "WARNING: this writes the partition table only. Partitions made since that backup disappear from the table (their files stay on the disk until overwritten).",
+                "WARNING: this writes the partition table only. Partitions made since that backup disappear from the table (their files stay on the disk until something overwrites them).",
+                "It does not bring back files that a format erased, and it does not undo a resize.",
                 "The disk goes offline while it is written, then comes back.", "The table as it is now is saved first, next to that backup.", .. last,
             ], type, "Restore")) return;
         var said = "";
@@ -803,8 +804,8 @@ internal sealed class DisksPanel : Panel
             {
                 if (!MayChange(d) || !Ask.Confirm(owner, "Repair file system",
                     [
-                        $"chkdsk will REPAIR {p.Letter}: (chkdsk /f /x).", "The volume is taken offline while it runs; programs using it lose access.",
-                        "Repairs can move damaged files into FOUND.000. Copy anything precious off first if the disk is failing.", $"Type \"{p.Letter}\" to confirm.",
+                        $"chkdsk will REPAIR {p.Letter}: (chkdsk /f /x).", d.Line, p.Line, "The volume is taken offline while it runs; programs using it lose access.",
+                        "A repair cannot be undone. It can move damaged files into the folder FOUND.000, or cut them short. Copy the files you need to another disk first.", $"Type \"{p.Letter}\" to confirm.",
                     ], p.Letter, "Repair")) return;
                 StartChkdsk(d, p, true);
             }, why: why);
@@ -819,7 +820,7 @@ internal sealed class DisksPanel : Panel
             }, why: why);
             Button("Remove letter", "letter", () =>
             {
-                if (MayChange(d) && Ask.Confirm(owner, "Remove drive letter", [$"Partition {at} ({p.Letter}:) will lose its drive letter.", "The data stays; the volume just stops showing a letter."]))
+                if (MayChange(d) && Ask.Confirm(owner, "Remove drive letter", [$"Partition {at} ({p.Letter}:) on disk {n} will lose its drive letter.", d.Line, "The files stay, but File Explorer and other programs no longer find them there. To give it a letter again, press Assign letter."]))
                     Do(d, p, "letter", "Drive letter removed.", () => storage.SetLetter(n, at, p.Letter, ""));
             }, why: why);
         }
@@ -836,7 +837,7 @@ internal sealed class DisksPanel : Panel
         if (d.Style == "MBR" && !p.IsActive)
             Button("Set active", "flag", () =>
             {
-                if (MayChange(d) && Ask.Confirm(owner, "Set partition active", [$"Partition {at} on disk {n} will be marked active.", d.Line, "On an MBR boot disk the BIOS boots the active partition.", BackupLine(d), "Type the disk number to confirm."], n.ToString(CultureInfo.InvariantCulture), "Set active"))
+                if (MayChange(d) && Ask.Confirm(owner, "Set partition active", [$"Partition {at} on disk {n} will be marked active.", d.Line, "A PC that starts in BIOS mode starts from the active partition. If this partition holds no start files, the PC does not start from this disk. To undo it, set the old partition active again.", BackupLine(d), "Type the disk number to confirm."], n.ToString(CultureInfo.InvariantCulture), "Set active"))
                     Do(d, p, "active", $"Partition {at} set active.", () => storage.SetActive(n, at), $"Set partition {at} active");
             }, why: why);
         Button("Delete...", "delete", () =>
@@ -845,13 +846,18 @@ internal sealed class DisksPanel : Panel
             var lines = new List<string>
             {
                 $"Delete {(p.Letter.Length > 0 ? $"{p.Letter}: (partition {at})" : "partition " + at)}{(p.Label.Length > 0 ? $" \"{p.Label}\"" : "")} on disk {n} ({Words.Size(p.Size)}).", d.Line, p.Line,
-                "The partition and all its files will be removed from the disk; the space becomes unallocated. This cannot be undone here (the Restore partition table button can put the old table back only if a backup was saved).",
+                "You lose the partition and all its files; the space becomes unallocated.",
+                "The only way back is Restore partition table..., with the table that is saved first. It can bring the files back only while nothing else has been written to that space.",
             };
-            if (d.IsBoot || d.IsSystem || p.IsActive || Regex.IsMatch(p.Type, "System|Reserved|Recovery")) lines.Add("WARNING: this is a system / boot / recovery partition - deleting it can stop the machine booting.");
+            lines.AddRange(StartLine(d, p, "deleting"));
             lines.AddRange([.. StickLine(d, p), .. d.ForeignLines(p), BackupLine(d), $"Type \"{target}\" to confirm."]);
             if (Ask.Confirm(owner, "Delete partition", lines, target, "Delete")) Do(d, p, "delete", $"Partition {at} deleted.", () => storage.Delete(n, at), "Delete partition " + at, dropPart: true);
         }, why: why);
     }
+
+    /// <summary>A warning when the PC, or a Windows on this disk, may need the partition to start.</summary>
+    private static IEnumerable<string> StartLine(Disk d, Partition p, string doing) =>
+        d.IsBoot || d.IsSystem || p.IsActive || Regex.IsMatch(p.Type, "System|Reserved|Recovery") ? [$"WARNING: this is a system, boot or recovery partition, or it is on the disk that Windows runs from. After {doing} it, the PC can fail to start."] : [];
 
     private static string? Letter(string text) => text.Trim().TrimEnd(':').ToUpperInvariant() is [>= 'D' and <= 'Z'] l ? l : null;
 
@@ -865,7 +871,7 @@ internal sealed class DisksPanel : Panel
         if (Ask.Text(owner, "Format partition", "Volume label (optional):", p.Label) is not { } label) return;
         var what = p.Letter.Length > 0 ? p.Letter + ":" : "partition " + p.Number;
         if (Ask.Confirm(owner, "Format partition",
-            [$"Format {what} on disk {d.Number} as {fs}.", d.Line, p.Line, "Every file on this partition will be erased. This cannot be undone.", "Programs that have files open on it lose them, with anything not saved yet: close them first.", .. StickLine(d, p), .. d.ForeignLines(p), $"Type \"{target}\" to confirm."], target, "Format"))
+            [$"Format {what} on disk {d.Number} as {fs}.", d.Line, p.Line, "Every file on this partition will be erased. This cannot be undone, and no backup is made.", "Programs that have files open on it lose them, with anything not saved yet: close them first.", .. StartLine(d, p, "formatting"), .. StickLine(d, p), .. d.ForeignLines(p), $"Type \"{target}\" to confirm."], target, "Format"))
             Do(d, p, "format", $"Formatted {what} as {fs}.", () => storage.Format(d.Number, p.Number, fs == "EXFAT" ? "exFAT" : fs, label));
     }
 
@@ -893,7 +899,7 @@ internal sealed class DisksPanel : Panel
         }
         if (Ask.Confirm(owner, "Resize partition",
             [
-                $"Partition {p.Number} on disk {d.Number} will be resized to about {Words.Size(bytes)}.", d.Line, p.Line, "The partition will be resized. Do not switch the PC off while this runs. Back up first: a failed resize can lose files.",
+                $"Partition {p.Number} on disk {d.Number} will be resized to about {Words.Size(bytes)}.", d.Line, p.Line, "Copy the files you need to another disk first: a resize that fails can lose every file on this partition. The saved partition table does not bring files back.", "Do not switch the PC off while this runs.",
                 .. StickLine(d, p), .. d.ForeignLines(p), BackupLine(d), $"Type \"{target}\" to confirm.",
             ], target, "Resize"))
             Do(d, p, "resize", $"Partition {p.Number} resized.", () => storage.Resize(d.Number, p.Number, bytes), "Resize partition " + p.Number);

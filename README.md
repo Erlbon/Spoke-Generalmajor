@@ -1,66 +1,89 @@
 # Spoke-Generalmajor
 
-Disk Generalmajor and its tools for [Roda](https://github.com/Erlbon/Roda): the disks and partitions of a PC, in one program. Like every Roda Spoke, it has a repository and a licence of its own: Apache 2.0.
+Disk Generalmajor shows and changes the disks and partitions of a Windows PC. Its tools copy a disk, wipe a disk, test a
+USB stick, and get lost files and partitions back. It works alone, and it is also a Spoke of
+[Roda](https://github.com/Erlbon/Roda).
 
-`Generalmajor.exe` is one self-contained file for 64-bit Windows 10 or 11; the PC needs no .NET. A release has a setup, `GeneralmajorSetup`, which installs it for you alone without administrator, and a zip; Roda's Spoke manager knows both.
+## Download
 
-**It can erase disks.** It opens without administrator rights and can then only look. *Restart as administrator* turns the changing buttons on. Anything that could lose data on a disk asks you to type the disk or drive first, and the partition table is saved before it is changed. Two things ask with a plain question: Litmus's size probe, which puts back what it writes over, and TestDisk-I's changes to an image file you opened.
+Get the newest version from the [releases page](https://github.com/Erlbon/Spoke-Generalmajor/releases/latest):
 
-| Window | What it does | `--tool` |
-|---|---|---|
-| Disk Generalmajor | Every disk and partition: letters, format, resize, new, delete, check, health | (none) |
-| Disk space | What fills a drive, as a map | `diskspace` |
-| Litmus | Is this USB stick or SD card as big as it says | `fakecheck` |
-| TestDisk-I | Finds lost partitions | `testdisk` |
-| Salvage | Gets files back from a formatted disk | `unformat` |
-| Effigi | Copies a disk to a new one, or to an image file | `effigi` |
-| Viper | Wipes a disk | `footgun` |
-
-The main window opens the others with the disk you chose.
-
-## What it refuses
-
-As in Ianitor, where each tool comes from: outside the rescue stick (IanitorPE), Viper wipes and Effigi copies only onto virtual disks (or, for Effigi, into image files), Litmus tests only virtual disks, TestDisk-I writes only to image files, and Salvage scans only image files.
-
-## Image files in Effigi
-
-| | Kinds |
+| File | What it is |
 |---|---|
-| Read | .vhd, .img (and .raw, .dd, .bin, .iso), split raw (.001, .002, …), .vhdx, .qcow2, .vmdk, .vdi, .hdd, .dmg, .ova, .simg, .qed, .qcow, bochs, cloop, .img.gz, .img.xz, .img.zst, .img.lz4, .img.bz2, .E01, .Ex01, .aff4, Clonezilla folders |
-| Made | .vhd, .img, .vhdx, .qcow2, .vmdk, .vdi, .hdd, .img.zst, .img.lz4, .E01, .Ex01, .aff4, Clonezilla folders |
+| `GeneralmajorSetup-<version>.exe` | The setup. It installs the program for you alone and needs no administrator rights |
+| `Spoke-Generalmajor-<version>-win-x64.zip` | The program without a setup. Unpack the whole zip into a folder |
 
-An image that is converted or packed is read back and compared before it is called done. A copy of a disk's used space that goes straight into a .vhd, .img or .vhdx is compared only when you tick *Afterwards, read the copy back and compare it*: each piece is then compared with what was read from the disk. A copy of every byte has a tick of its own, which reads the disk a second time. When running as administrator against a physical disk, .vhdx is written directly as a dynamic VHDX via Windows VirtDisk (supporting both 512-byte and 4Kn disks without a raw working copy); other kinds that are not .vhd or .img go by way of a raw working file (or stream directly for .img.zst when space is tight). An .aff4 stores SHA-256 and SHA-512 hashes plus case metadata inside the file itself. An .E01 stores an MD5 of the disk and what was typed about the case; a text report beside it adds its SHA-256. Ex01 is experimental: its author, libewf, calls writing it work in progress. Clonezilla is experimental: the folders follow its published format, but no real Clonezilla has made or restored one for Effigi yet.
+The Spoke manager in Roda can also install it.
 
-## Other programs it uses
+The files have no digital signature, so Windows can show a warning when you start them. `SHA256SUMS` on the same page has
+the checksum of each file.
 
-They are in the folder `tools` beside `Generalmajor.exe`, put there by `dotnet publish`, with their licences in `tools\licenses`. Keep the folder with the program: without one of them, the buttons that need it are grey and say so.
+## What it can do
 
-| Folder | For |
+| Window | What it does |
 |---|---|
-| `tools\testdisk` | TestDisk-I: Ianitor's own build of TestDisk, the only one it starts; Salvage: PhotoRec |
-| `tools\recuperabit`, `tools\python` | Salvage: RecuperaBit, which is Python |
-| `tools\qemu`, `tools\pack` | Effigi: qemu-img, zstd and xz |
-| `tools\ewf` | Effigi: libewf's programs for E01 files |
-| `tools\WinDirStat` | Disk space: *Open in WinDirStat* |
+| **Disk Generalmajor** | Shows every disk and partition, and their health. Makes, formats, resizes, deletes and checks partitions |
+| **Disk space** | Shows what fills a drive, as a map |
+| **Effigi** | Copies a disk to another disk or to an image file. Converts image files |
+| **Viper** | Wipes a whole disk, so that nobody can read the old files |
+| **Litmus** | Tests if a USB stick or SD card is as big as it says |
+| **TestDisk-I** | Finds lost partitions and writes them back |
+| **Salvage** | Gets files back from a formatted disk |
 
-`bundle\Bundle.targets` names where each comes from and its fingerprint: a file with another one stops the build. One of Ianitor's is not here, as it is published nowhere: `img_to_vhdx` (Macrium images).
+The main window opens the other windows with the disk that you chose.
 
-## Build
+## What you need
 
-```powershell
-dotnet build Spoke-Generalmajor.slnx -c Release
-dotnet test Spoke-Generalmajor.slnx -c Release
-dotnet publish src\Generalmajor.App\Generalmajor.App.csproj -c Release -o publish
-```
+- Windows 10 or 11, 64-bit. You do not need to install .NET.
+- Administrator rights to change a disk. Without them, you can only look.
+- For some tools, IanitorPE: the rescue stick that you make with [Ianitor](https://erlbon.github.io/ianitor/).
 
-The first publish downloads the programs for `tools` (about 40 MB); `-p:NoBundle=true` leaves them out.
+Only Disk Generalmajor itself changes real disks from your normal Windows. The other tools work on less there:
 
-`pack.ps1` makes a release's files in `release`: the zip, the setup (with [NSIS](https://nsis.sourceforge.io)), the source of the two programs built for Generalmajor, and `SHA256SUMS`. Pushing a tag such as `v0.1.0` has GitHub do the same and publish them, with `RELEASE-NOTES.md`. That source, of TestDisk and libewf, is `Spoke-Generalmajor-<version>-tools-source.zip`. `pack.ps1` takes it from release v0.1.0, so that release must stay; when `bundle\testdisk.zip` or `bundle\ewf.zip` is built anew, `pack.ps1` stops until it names an archive with the new source.
+| Tool | In your normal Windows |
+|---|---|
+| **Viper** | Wipes only virtual disks |
+| **Effigi** | Reads real disks. Writes only to image files and virtual disks |
+| **Litmus** | Tests only virtual disks |
+| **TestDisk-I** | Reads and changes only image files |
+| **Salvage** | Scans only image files |
 
-The tests use pretend disks and ordinary files; they never open a disk. Those named `With_the_programs_...` run the real qemu-img, zstd, xz, libewf's and Salvage's Python worker, from `publish\tools` or the folder in the environment variable `GENERALMAJOR_TOOLS`; without them they fail if that variable is set, as it is in a release, and otherwise pass without testing anything. `Generalmajor.exe --fake tests\Generalmajor.Tests\data\disks.json` opens the window on pretend disks, and `--render <file.png>` with it draws the window without showing it.
+On the rescue stick, these tools work on real disks.
 
-`tests\Generalmajor.VirtualDiskTest` is run by hand, as administrator, with an empty folder as its argument: it makes virtual disks there, tries every change on them, and refuses any other disk. It shows nothing; what it found is in `log.txt` in that folder.
+## Before you change a disk
 
-## The window's look
+> [!WARNING]
+> Copy the files you need to another disk before you change anything. This program can erase whole disks. A format, a
+> wipe, and a copy onto a disk cannot be undone. No erased file goes to the Recycle Bin.
 
-The look is Ianitor's, measure for measure, and is kept as it is there. The colours follow the theme picked in Roda.
+- **Read the question before you type.** It names the disk or partition and says what is lost.
+- **Compare the model and the size with the disk you mean.** Windows can give a disk another number after a restart.
+- **Unplug the disks that you do not want to change.**
+- **Keep the copy of the partition table.** The program saves it before it changes the table. It can bring back a deleted
+  partition, but not formatted or overwritten files.
+
+## First steps
+
+1. Start **Disk Generalmajor** from the Start menu. From the zip, start `Generalmajor.exe`.
+2. Click a disk or a partition on the page **Disks** to see its details. This changes nothing.
+3. Open the page **Disk health** to see if a disk is failing.
+4. To make changes, press **Restart as administrator**.
+5. Read the page below for the tool you want to use.
+
+## More help
+
+- [Disks and partitions](https://github.com/Erlbon/Spoke-Generalmajor/blob/main/docs/disks.md): format, resize, delete, repair, and put an old partition table back
+- [Copy a disk with Effigi](https://github.com/Erlbon/Spoke-Generalmajor/blob/main/docs/effigi.md): disks, image files, and the kinds of image it knows
+- [Wipe a disk with Viper](https://github.com/Erlbon/Spoke-Generalmajor/blob/main/docs/viper.md)
+- [Test a USB stick or SD card with Litmus](https://github.com/Erlbon/Spoke-Generalmajor/blob/main/docs/litmus.md)
+- [Get files and partitions back](https://github.com/Erlbon/Spoke-Generalmajor/blob/main/docs/recover.md) with TestDisk-I and Salvage
+- [Disk space, your saved files, updates, and the other programs it uses](https://github.com/Erlbon/Spoke-Generalmajor/blob/main/docs/files-and-programs.md)
+- [For developers](https://github.com/Erlbon/Spoke-Generalmajor/blob/main/docs/DEVELOPING.md): build, tests and releases
+
+Questions, bugs and ideas: [open an issue](https://github.com/Erlbon/Spoke-Generalmajor/issues). For a security problem,
+do not open an issue: read [how to report it](https://github.com/Erlbon/Spoke-Generalmajor/security/policy).
+
+## Licence
+
+Apache License 2.0, see [LICENSE](LICENSE). The other programs in the download have licences of their own, see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

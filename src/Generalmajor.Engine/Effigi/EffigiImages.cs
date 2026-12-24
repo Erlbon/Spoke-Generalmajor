@@ -84,7 +84,7 @@ public static partial class EffigiImages
     };
 
     private static string ClosedMessage(string ext, (string What, string Program) c) =>
-        $"This is {c.What} (.{ext}). Only {c.Program} itself can open it, so Effigi cannot read it. The way out: on a computer with {c.Program}, restore the image to a disk (or export it as a virtual disk, VHD or VHDX, if {c.Program} offers that). Then copy that disk, or give Effigi the exported file.";
+        $"This is {c.What} (.{ext}). Only {c.Program} itself can open it, so Effigi cannot read it. What you can do: on a computer with {c.Program}, restore the image to a disk (or export it as a virtual disk, VHD or VHDX, if {c.Program} offers that). Then copy that disk, or give Effigi the exported file.";
 
     private static int SplitPartNumber(string path) =>
         Ending(path) is { Length: >= 3 } e && e.All(char.IsAsciiDigit) && int.TryParse(e, out var n) && n >= 1 ? n : 0;

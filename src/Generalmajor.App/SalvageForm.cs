@@ -225,7 +225,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
         if (Busy) return;
         using var d = new OpenFileDialog { Filter = "Disk images (*.img;*.dd;*.raw;*.bin;*.vhd;*.001)|*.img;*.dd;*.raw;*.bin;*.vhd;*.001|All files (*.*)|*.*", Title = "An image (a sector-by-sector copy) of the formatted disk" };
         if (d.ShowDialog(this) != DialogResult.OK) return;
-        if (d.FileName.EndsWith(".vhdx", StringComparison.OrdinalIgnoreCase)) { SayNow("A .vhdx is not a plain image. Attach it in Disk Management first; it then shows as a disk here.", true); return; }
+        if (d.FileName.EndsWith(".vhdx", StringComparison.OrdinalIgnoreCase)) { SayNow("A .vhdx is not a plain image. Convert it to an .img file in Effigi first, and scan that file here.", true); return; }
         var p = SalvagePatient.OfFile(d.FileName, 100 + files.Count);
         if (files.FirstOrDefault(f => f.Source.Equals(p.Source, StringComparison.OrdinalIgnoreCase)) is { } had) files[files.IndexOf(had)] = p = p with { Disk = p.Disk with { Number = had.Disk.Number } };
         else files.Add(p);
@@ -382,6 +382,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
             {
                 c.Controls.Add(Row("save", $"A scan of this disk was stopped at {saved.Pct.ToString("0.#", inv)} % (saved {saved.When}).", bold: true));
                 c.Controls.Add(ButtonRow(MakeButton("Go on from there", "play", () => StartScan(true), on: gate.Length == 0), Scan("Start again", "refresh")));
+                c.Controls.Add(Dim("info", "Start again deletes this saved scan and reads the disk from the beginning."));
             }
             else
             {
@@ -389,6 +390,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
                 var usable = saved.HasTree && !treeBroken;
                 if (!usable) c.Controls.Add(Dim("info", "Takes about a minute; the disk is not read again."));
                 c.Controls.Add(ButtonRow(usable ? MakeButton("Show what it found", "folder", OpenSaved) : MakeButton("Rebuild the file list from the saved scan", "refresh", StartRebuild, on: gate.Length == 0), Scan("Scan again", "refresh")));
+                c.Controls.Add(Dim("info", "Scan again deletes this saved scan and reads the whole disk again."));
             }
         }
         else

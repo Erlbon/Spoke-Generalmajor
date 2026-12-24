@@ -267,7 +267,7 @@ internal sealed class LitmusForm : ToolForm, IPictures
         var c = Card("Quick probe: the real size (seconds)", "probe");
         if (step == Step.Confirm)
         {
-            c.Controls.Add(new LitmusRow("warn", "Keep the drive plugged in. The probe temporarily overwrites about 50 small areas, then restores them. If the probe is interrupted, open this tool again to restore them.", w, Theme.Warn));
+            c.Controls.Add(new LitmusRow("warn", "Keep the drive plugged in. The probe overwrites about 50 small areas, then puts back what was there. If it is interrupted, files on the drive can be damaged: open Litmus again and press Put the saved blocks back.", w, Theme.Warn));
             c.Controls.Add(Buttons(MakeButton("Start the probe", "probe", () => StartJob(LitmusWork.Probe)), MakeButton("Cancel", "close", () => Go(Step.Idle))));
             return c;
         }
@@ -331,7 +331,7 @@ internal sealed class LitmusForm : ToolForm, IPictures
         else
         {
             c.Controls.Add(new LitmusRow("info", $"This makes one {plan.FileSystem} partition of {Litmus.Size(plan.SizeMB * (double)(1 << 20))} (label \"{plan.Label}\"), so nothing is written past the real size. The drive will still report {Litmus.Size(drive.Disk.Size)}. The memory in fake drives often fails later, so never use this drive for a rescue.", w));
-            c.Controls.Add(new LitmusRow("warn", $"Everything on disk {drive.Number}{(drive.Letter.Length > 0 ? $" ({drive.Letter}:)" : "")} will be erased. This cannot be undone.", w, Theme.Bad));
+            c.Controls.Add(new LitmusRow("warn", $"Everything on disk {drive.Number}{(drive.Letter.Length > 0 ? $" ({drive.Letter}:)" : "")} will be erased. This is the {drive.Disk.Model} that says it holds {Litmus.Size(drive.Disk.Size)}. This cannot be undone.", w, Theme.Bad));
             if (step == Step.FixConfirm)
             {
                 c.Controls.Add(new LitmusRow("info", $"Type {code} to continue.", w, bold: true));
@@ -474,7 +474,7 @@ internal sealed class LitmusForm : ToolForm, IPictures
                 return;
             }
             // The job ends with the program, and its journal stays.
-            e.Cancel = MessageBox.Show(this, "The check has not ended. Stop it and close the window?\r\n\r\nIf it was writing test blocks, the blocks it saved stay in the journal on the stick; the next Litmus check on this drive offers to put them back first. Do not use the drive before that.",
+            e.Cancel = MessageBox.Show(this, "The check has not ended. Stop it and close the window?\r\n\r\nIf it was writing test blocks, files on the drive can be damaged until the saved blocks are put back. The blocks are saved in " + Path.GetDirectoryName(JournalFile(chosen!)) + ". Do not use the drive before that: open Litmus again, choose this drive and press Put the saved blocks back.",
                 Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes;
         }
         else if (step == Step.Filling)

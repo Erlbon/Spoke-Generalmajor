@@ -11,7 +11,7 @@ internal sealed class TestDiskForm : ToolForm, IPictures, ITdAsk
     private const string Title = "TestDisk-I";
 
     private const string Credit = "Engine: TestDisk by Christophe Grenier (GPL 2), upstream code of 15 Nov 2026 (git 02941e1), built by Ianitor with some additional code patches: a GPT search fix and aids for this window "
-        + @"(their source is on the stick in ianitorpe\testdisk). The window is Ianitor's own.";
+        + "(their source is with each release on GitHub). The window is Ianitor's own.";
 
     private readonly IStorage storage;
     private readonly TdSession td;
@@ -472,7 +472,7 @@ internal sealed class TestDiskForm : ToolForm, IPictures, ITdAsk
         var unread = td.Unreadable;
         if (r.Proposed.Count == 0)
             c.Controls.Add(Row("info", unread.Count > 0 ? "TestDisk found no partition that is missing. One in the table cannot be read, because its boot sector is gone:"
-                : td.Kind == "deeper" ? "TestDisk found no partitions, also with the deeper search. To dig out single files, use PhotoRec, or try the full TestDisk."
+                : td.Kind == "deeper" ? "TestDisk found no partitions, also with the deeper search. To get single files back, use PhotoRec in Salvage, or try the full TestDisk."
                 : "TestDisk found no partitions. Try \"Search deeper\", or the other table kind above.", w));
         else if (td.MissingParts.Count == 0) c.Controls.Add(Row("ok", "Nothing is missing: every partition TestDisk found is already in the table.", w, Theme.Good));
         var first = true;
