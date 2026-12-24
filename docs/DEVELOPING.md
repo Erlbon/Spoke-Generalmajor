@@ -83,7 +83,12 @@ disks in the folder. It shows nothing: what it found is in `log.txt` there.
   libewf
 - `SHA256SUMS`
 
-When you push a tag such as `v0.1.0`, GitHub does the same and publishes the files, with `RELEASE-NOTES.md`.
+To make a release:
+
+1. Set the version in `Directory.Build.props`.
+2. Write the release notes in `RELEASE-NOTES.md`, and name the version there.
+3. Open a pull request. GitHub tests, packs and starts the program on Windows.
+4. Merge it. GitHub does the same again and then publishes the release. If a test fails, it publishes nothing.
 
 `pack.ps1` takes the source zip from release v0.1.0, so that release must stay. When `bundle\testdisk.zip` or
 `bundle\ewf.zip` is built anew, `pack.ps1` stops until it names an archive with the new source.
