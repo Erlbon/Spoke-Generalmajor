@@ -713,7 +713,8 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             else
             {
                 e.Cancel = true;
-                if (!closeAsked && MessageBox.Show(this, "A copy is running. Stop it and close the window?\r\n\r\nWhat is already copied is kept. Open Effigi again and choose the same two disks to go on.", "Effigi", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                if (!closeAsked && MessageBox.Show(this, IsConvert ? "A convert is running. Stop it and close the window?\r\n\r\nThe half file is deleted. The source file is not changed."
+                    : "A copy is running. Stop it and close the window?\r\n\r\nWhat is already copied is kept, but the copy cannot be used yet. To go on, open Effigi again and choose the same From and To.", "Effigi", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
                 {
                     closeAsked = true;
                     StopJob();
@@ -739,7 +740,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
 
     /// <summary>Why there is no button back, when the copy went into an image file for a tool that works on disks.</summary>
     private string NoBackText => launch.From is "testdisk" or "unformat" && to is { IsImageTarget: true } t
-        ? $"{Words.Tool(launch.From)} works on disks, not image files: {(t.ImageFormat == "vhd" ? "attach the .vhd in Disk Generalmajor, or copy to a disk instead." : "copy to a disk instead.")}" : "";
+        ? $"To go on, open the image file in {Words.Tool(launch.From)} yourself." + (t.ImageFormat == "img" ? "" : " It opens .img files: convert this one to .img in Effigi first.") : "";
 
     private void GoBack()
     {

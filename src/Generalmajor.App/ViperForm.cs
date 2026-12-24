@@ -67,7 +67,7 @@ internal sealed class ViperForm : ToolForm, IPictures
         MinimumSize = new(560, 420);
         var page = new ScrollPage(this);
         root = page.Root;
-        page.AddFoot("Viper erases a whole disk so nobody can read it again. It either writes over every part of the disk itself, or tells the drive to erase itself. One pass is enough. Every wipe is checked, and a certificate is saved on the stick.");
+        page.AddFoot("Viper erases a whole disk so nobody can read it again. It either writes over every part of the disk itself, or tells the drive to erase itself. One pass is enough. Every wipe is checked, and a certificate is saved in " + WipeDisks.CertDir(storage) + ".");
         head.Controls.Add(new PictureBox { Size = new(48, 48), Image = ViperIcons.Get("wipe", size: 48), Location = new(0, 2) });
         var (name, what) = (Make.Header("Viper"), Make.Label("Wipe a disk, so nothing on it can be read back.", dim: true));
         (name.Location, what.Location) = (new(58, 2), new(60, 30));
@@ -81,7 +81,7 @@ internal sealed class ViperForm : ToolForm, IPictures
         root.Resize += (_, _) => Place();
         LookAgain();
         Place();
-        if (!storage.IsTest && !Pc.IsAdmin) Say("This session is not elevated: disks can be looked at, not wiped. In the PE Viper always runs elevated.", Theme.Bad);
+        if (!storage.IsTest && !Pc.IsAdmin) Say("Viper has no administrator rights, so you can look at the disks but not wipe them. Close Viper, press Restart as administrator in Disk Generalmajor, and open Viper again.", Theme.Bad);
     }
 
     // ---------------------------------------------------------------- the page
@@ -264,7 +264,7 @@ internal sealed class ViperForm : ToolForm, IPictures
         if (dco > 0) Row(s, "hidden", $"Hidden space: {Words.Size(dco)} more (DCO). Viper cannot unhide this part, so it will NOT be wiped. This is written in the certificate.", Theme.Warn);
         if (d.Ata is { SecurityFrozen: true } && s.Method.Length == 0)
         {
-            Row(s, "warn", "This drive is \"frozen\": the PC locked its own erase command at start-up. You can: (1) wipe it in another PC; (2) on a desktop PC, unplug the drive's power cable and plug it in again while the PC is running, then press Check again (at your own risk: some motherboards react badly to this); or (3) overwrite it, below.", Theme.Warn);
+            Row(s, "warn", "This drive is \"frozen\": the PC locked its own erase command at start-up. You can: (1) wipe it in another PC; (2) on a desktop PC, unplug the drive's power cable and plug it in again while the PC is running, then press Check again (some motherboards cannot do this safely); or (3) overwrite it, below.", Theme.Warn);
             Buttons(s, ViperMake.Button("Check again", "refresh", LookAgain));
         }
         if (d.IsFlash && s.Method.Length == 0)
@@ -311,7 +311,7 @@ internal sealed class ViperForm : ToolForm, IPictures
 
     private void Confirm(State s)
     {
-        if (!storage.IsTest && !Pc.IsAdmin) { Say("Viper needs an elevated session (in the PE it always has one).", Theme.Bad); return; }
+        if (!storage.IsTest && !Pc.IsAdmin) { Say("Viper needs administrator rights to wipe a disk. Close Viper, press Restart as administrator in Disk Generalmajor, and open Viper again.", Theme.Bad); return; }
         if (InUse.Writing(s.Disk.Disk) is { Length: > 0 } busy) { Build(); Say(Words.Refusal(s.Number, "wipe", busy), Theme.Bad); return; }
         if (Counting is >= 0 and var n && n != s.Number) { Say($"Disk {n} is counting down. Wait until it ends or press STOP there.", Theme.Bad); return; }
         s.Typed = "";
@@ -324,7 +324,7 @@ internal sealed class ViperForm : ToolForm, IPictures
     private void ConfirmRows(State s)
     {
         var d = s.Disk;
-        Row(s, "warn", $"Wipe {d.Line}? Every file on it will be erased. This cannot be undone. Method: {WipeMethods.Name(s.Method)}.", Theme.Bad, Theme.UiBold);
+        Row(s, "warn", $"Wipe {d.Line}? Every file on it will be erased. This cannot be undone. Method: {WipeMethods.Name(s.Method)}.{(WipeMethods.IsFirmware(s.Method) ? " Once the drive has started to erase itself, you cannot stop it." : "")}", Theme.Bad, Theme.UiBold);
         foreach (var (role, text) in d.Foreign) Row(s, "role-" + role, text, Theme.Amber);
         if (d.IdWeak) Row(s, "warn", "This disk reports no serial number. Viper knows it by its model, size and partitions. Do not plug disks in or out until the wipe has started.", Theme.Warn);
         if (!WipeDisks.CertKept(storage, WipeDisks.CertDir(storage))) Row(s, "log", NoStick, Theme.Warn);
@@ -435,7 +435,7 @@ internal sealed class ViperForm : ToolForm, IPictures
     private void StopWipe(State s)
     {
         if (s.Mode != Mode.Running) return;
-        if (!Question("Stop the wipe", [$"Stop wiping disk {s.Number}?", "The disk will be partly overwritten and its files are probably damaged. It is NOT wiped: start again to finish. The certificate says so."], "Stop the wipe", "Keep wiping")) return;
+        if (!Question("Stop the wipe", [$"Stop wiping disk {s.Number} ({s.Disk.Disk.Model}, {Words.Size(s.Disk.Disk.Size)})?", "What is already overwritten is lost. What is not yet overwritten can still be read, so the disk is NOT wiped. To wipe it, start again from the beginning. The certificate says that it is not wiped."], "Stop the wipe", "Keep wiping")) return;
         s.Wipe?.Stop();
         if (s.Phase is { } p) p.Text = "Stopping at the next block...";
     }
@@ -468,7 +468,7 @@ internal sealed class ViperForm : ToolForm, IPictures
 
     private async void Usable(State s)
     {
-        if (!Question("Make it usable", [$"Disk {s.Number} will be set up as one empty NTFS partition named \"Wiped {DateTime.Now:yyyy-MM-dd}\" (GPT partition table).", "The disk is already wiped, so nothing more is lost."], "Make it usable")) return;
+        if (!Question("Make it usable", [$"Disk {s.Number} ({s.Disk.Disk.Model}, {Words.Size(s.Disk.Disk.Size)}) will be set up as one empty NTFS partition named \"Wiped {DateTime.Now:yyyy-MM-dd}\" (GPT partition table).", "The disk is already wiped, so nothing more is lost."], "Make it usable")) return;
         if (s.Wipe is null) return;
         (bool Ok, string Text) made;
         (root.Enabled, making) = (false, true);

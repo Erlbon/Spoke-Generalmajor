@@ -199,7 +199,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
         if (Busy) return;
         if (Regex.IsMatch(path, @"\.vhdx?$", RegexOptions.IgnoreCase))
         {
-            Say("A .vhd or .vhdx is not a plain image. Attach it in Disk Generalmajor first; it then shows as a disk here.", true);
+            Say("A .vhd or .vhdx is not a plain image. Convert it to an .img file in Effigi first, and open that file here.", true);
             return;
         }
         Disk d;
@@ -417,7 +417,7 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
             }
             why = Regex.Replace(r.Message, @"^Partition table NOT saved:\s*", "").TrimEnd('.');
         }
-        return ask.WithoutBackup($"The partition table could not be saved first ({why}). Without a saved copy you cannot put the old table back if something goes wrong. Continue without a backup?");
+        return ask.WithoutBackup($"The partition table could not be saved first ({why}). Without a saved copy there is no way back: you cannot put the old table back if something goes wrong.\r\n\r\n{TdDisks.Line(Cur!)}\r\n\r\nContinue without a backup?");
     }
 
     /// <summary>Why nothing is written now; nothing when the way is free.</summary>
@@ -554,10 +554,10 @@ public sealed class TdSession(IStorage storage, ITdAsk ask, string exe, string w
         if (!TdDisks.IsImage(d) && d.Serial.Trim().Length == 0)
         {
             var gb = Math.Round(d.Size / (double)(1 << 30)).ToString(CultureInfo.InvariantCulture);
-            if (!ask.Typed($"This disk reports no serial number, so Ianitor cannot be sure it is the same disk. Type its size in GB ({gb}) to put the old table back.", gb)) return;
+            if (!ask.Typed($"This disk reports no serial number, so TestDisk-I cannot be sure it is the same disk. Type its size in GB ({gb}) to put the old table back.\r\n\r\n{TdDisks.Line(d)}\r\n\r\nWindows no longer shows partitions that are not in the old table. The files are not touched, and the table as it is now is saved first.", gb)) return;
             typed = true;
         }
-        else if (!Sure($"Put the old partition table back on this disk? The table as it is now is saved first.")) return;
+        else if (!Sure("Put the old partition table back on this disk? Windows no longer shows partitions that are not in the old table. The files are not touched, and the table as it is now is saved first.")) return;
         if (Refused()) return;
         var r = Noted(d, Words.Doing("restore"), () => PartBackup.Restore(b.Folder, Target, storage, typed));
         Done = new(r.Ok, r.Message);
