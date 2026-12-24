@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -162,7 +163,18 @@ public sealed partial record SalvagePatient(Disk Disk, string Source)
     }
 }
 
-public sealed record SavedScan(bool Done, double Pct, string When, bool HasTree);
+public sealed record SavedScan(bool Done, double Pct, string When, bool HasTree)
+{
+    /// <summary>What is lost when the disk is scanned from the beginning, for the question before it. Null: the list on the screen, with no usable scan behind it.</summary>
+    public static string[] Loss(SavedScan? saved) =>
+    [
+        saved is null ? "The scan that you have now is deleted, with its list of files. You cannot get it back."
+            : $"The saved scan ({(saved.Done ? "finished" : $"stopped at {saved.Pct.ToString("0.#", CultureInfo.InvariantCulture)} %")}, saved {saved.When}) is deleted. You cannot get it back.",
+        "The program then reads the whole disk again from the beginning. This can take hours.",
+        "WARNING: if the disk is failing, it can stop for good. The new scan can then find less than this one.",
+        saved is { Done: false } ? "To keep the saved scan, press Cancel. Then press Go on from there to read the rest." : "To keep the scan, press Cancel. Files that are already restored stay.",
+    ];
+}
 
 /// <summary>Where the recovered files may go: never onto the formatted disk.</summary>
 public static class SalvageTarget

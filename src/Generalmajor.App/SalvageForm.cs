@@ -649,6 +649,12 @@ internal sealed class SalvageForm : ToolForm, IPictures
             SayNow($"The saved scan cannot be used for this disk ({(p.OwnerWhy(ScanDir) is { Length: > 0 } why ? why : "it is gone")}). Start the scan again.", true);
             return;
         }
+        if (!resume)
+        {
+            var saved = p.Saved(ScanDir);
+            if ((saved is not null || tree is not null)
+                && !Ask.Confirm(this, saved is { Done: false } ? "Start again" : "Scan again", SavedScan.Loss(saved), ok: "Delete and scan", cancelDefault: true)) return;
+        }
         treeBroken = false;
         try { Directory.CreateDirectory(ScanDir); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { SayNow("The scan has nowhere to be saved: " + e.Message, true); return; }
         if (!resume) p.Forget(ScanDir);
