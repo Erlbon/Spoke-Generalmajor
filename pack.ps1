@@ -1,5 +1,5 @@
-# Builds the files of a release into .\release: the setup, the zip, and SHA256SUMS, which Roda's Spoke manager checks
-# (2623B). The source of the GPL tools built for it goes beside them. The setup needs NSIS (https://nsis.sourceforge.io); without it, only the zip is made, except on GitHub.
+# Builds the files of a release into .\release: the setup, the zip, a small zip without .NET for Roda, which gives its Spokes
+# one .NET 10 to share, and SHA256SUMS, which Roda's Spoke manager checks (2623B). The source of the GPL tools built for it goes beside them. The setup needs NSIS (https://nsis.sourceforge.io); without it, only the zip is made, except on GitHub.
 # The programs in tools come with the publish (bundle\Bundle.targets); the first one downloads them.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -19,14 +19,17 @@ if (-not (Test-Path $source)) {
 }
 if ((Get-FileHash $source).Hash -ne '4C3881C02AAA6EDF62D39C1EF281CF2446EBD897F91220DED3E672BE6E79BC7F') { throw "$source is not the source archive it should be. Delete it and try again." }
 
-dotnet publish src\Generalmajor.App\Generalmajor.App.csproj -c Release -o $dir -p:DebugType=none
-if ($LASTEXITCODE -ne 0) { throw 'Building Generalmajor failed.' }
-Get-ChildItem $dir -Filter *.pdb -Recurse | Remove-Item
-Copy-Item README.md $dir
-foreach ($need in 'Generalmajor.exe', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'tools\licenses\SOURCE.txt', 'tools\testdisk', 'tools\ewf', 'tools\qemu', 'tools\python', 'tools\recuperabit', 'tools\WinDirStat', 'tools\pack') {
-    if (-not (Test-Path "$dir\$need")) { throw "$need is not in the release." }
+foreach ($withDotNet in $true, $false) {
+    $to = if ($withDotNet) { $dir } else { "$dir-net10" }
+    dotnet publish src\Generalmajor.App\Generalmajor.App.csproj -c Release --self-contained $withDotNet.ToString().ToLowerInvariant() -o $to -p:DebugType=none
+    if ($LASTEXITCODE -ne 0) { throw 'Building Generalmajor failed.' }
+    Get-ChildItem $to -Filter *.pdb -Recurse | Remove-Item
+    Copy-Item README.md $to
+    foreach ($need in 'Generalmajor.exe', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'tools\licenses\SOURCE.txt', 'tools\testdisk', 'tools\ewf', 'tools\qemu', 'tools\python', 'tools\recuperabit', 'tools\WinDirStat', 'tools\pack') {
+        if (-not (Test-Path "$to\$need")) { throw "$need is not in the release." }
+    }
+    Compress-Archive $to "$to.zip"
 }
-Compress-Archive $dir "release\$name.zip"
 Copy-Item $source "release\Spoke-Generalmajor-$version-tools-source.zip"
 
 $makensis = @($env:MAKENSIS, (Get-Command makensis -ErrorAction SilentlyContinue).Source, "${env:ProgramFiles(x86)}\NSIS\makensis.exe") |
@@ -38,7 +41,7 @@ if ($makensis) {
 }
 elseif ($env:GITHUB_ACTIONS) { throw 'NSIS is not here, so the setup cannot be made.' }
 else { Write-Warning 'NSIS is not here, so no setup was made.' }
-Remove-Item $dir -Recurse
+Remove-Item $dir, "$dir-net10" -Recurse
 
 # The form sha256sum writes: hash, two spaces, name, and a plain line feed.
 $sums = Get-ChildItem release -File | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)`n" }

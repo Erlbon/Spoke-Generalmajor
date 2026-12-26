@@ -12,6 +12,7 @@ Get the newest version from the [releases page](https://github.com/Erlbon/Spoke-
 |---|---|
 | `GeneralmajorSetup-<version>.exe` | The setup. It installs the program for you alone and needs no administrator rights |
 | `Spoke-Generalmajor-<version>-win-x64.zip` | The program without a setup. Unpack the whole zip into a folder |
+| `Spoke-Generalmajor-<version>-win-x64-net10.zip` | A smaller zip for Roda, which has .NET 10 for it |
 
 The Spoke manager in Roda can also install it.
 
