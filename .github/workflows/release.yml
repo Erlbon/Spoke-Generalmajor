@@ -66,7 +66,10 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: ./tests/Start-Packed.ps1 -Zip "release/Spoke-Generalmajor-$env:VERSION-win-x64.zip" -Version $env:VERSION -Exe Generalmajor.exe -Pictures "$env:RUNNER_TEMP/windows"
+        run: |
+          foreach ($zip in "Spoke-Generalmajor-$env:VERSION-win-x64.zip", "Spoke-Generalmajor-$env:VERSION-win-x64-net10.zip") {
+            ./tests/Start-Packed.ps1 -Zip "release/$zip" -Version $env:VERSION -Exe Generalmajor.exe -Pictures "$env:RUNNER_TEMP/windows"
+          }
 
       - name: Keep the picture of the window
         if: always()

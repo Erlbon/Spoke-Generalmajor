@@ -3,7 +3,7 @@
 Back to the [README](../README.md).
 
 Like every Roda Spoke, it has a repository and a licence of its own: Apache 2.0. `Generalmajor.exe` is one self-contained
-file for 64-bit Windows 10 or 11; the PC needs no .NET.
+file for 64-bit Windows 10 or 11; the PC needs no .NET. The one that Roda gets uses the .NET that its Spokes share.
 
 ## The windows and `--tool`
 
@@ -78,6 +78,7 @@ disks in the folder. It shows nothing: what it found is in `log.txt` there.
 `pack.ps1` makes the files of a release in the folder `release`:
 
 - the zip
+- a smaller zip, whose name ends in `-net10`, which runs on the .NET that Roda's Spokes share
 - the setup (with [NSIS](https://nsis.sourceforge.io))
 - `Spoke-Generalmajor-<version>-tools-source.zip`, the source of the two programs built for Generalmajor: TestDisk and
   libewf
