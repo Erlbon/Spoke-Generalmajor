@@ -58,6 +58,7 @@ internal static class Program
         Theme.Give(app.Resources);
         foreach (var file in new[] { "Roda-Look/Window", "Roda-Look/ScrollBar", "Fields" })
             app.Resources.MergedDictionaries.Add(new() { Source = new($"/Generalmajor;component/{file}.xaml", UriKind.Relative) });
+        if (!ToolWindow.OffScreen) Pc.OwnFolder = RodaSettings.ProgramFolder("Generalmajor", Pc.OwnFolder);
         ToolWindow? window = null;
         app.DispatcherUnhandledException += (_, e) =>
         {

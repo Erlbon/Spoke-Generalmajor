@@ -32,6 +32,9 @@ public static class Pc
         catch (Exception e) when (e is System.Security.SecurityException or IOException or UnauthorizedAccessException) { return false; }
     }
 
+    /// <summary>What this program keeps on an installed PC: logs, reports, copies and scans. The program puts the one in Roda's folder here before it opens a window.</summary>
+    public static string OwnFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Spoke-Generalmajor");
+
     /// <summary>Where logs go: the rescue stick's own folder when one is plugged in, else this program's.</summary>
     public static string LogDir
     {
@@ -39,7 +42,7 @@ public static class Pc
         {
             if (Environment.GetEnvironmentVariable("GENERALMAJOR_LOGS") is { Length: > 0 } test) return test;
             if (IsPe && Stick.Letters().FirstOrDefault() is { } l) return l + @":\ianitorpe\logs";
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Spoke-Generalmajor", "logs");
+            return Path.Combine(OwnFolder, "logs");
         }
     }
 

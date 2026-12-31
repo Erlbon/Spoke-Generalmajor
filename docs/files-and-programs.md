@@ -18,7 +18,9 @@ cannot delete anything.
 
 ## Where your saved files are
 
-On an installed PC, the files are in `%LOCALAPPDATA%\Spoke-Generalmajor`:
+On an installed PC, the files are in `Home\<your user name>\Generalmajor` in the Roda folder (usually `C:\Roda`). Without
+Roda on the PC, they are in `%LOCALAPPDATA%\Spoke-Generalmajor`. Generalmajor moves the files from there when it finds Roda.
+
 
 | Folder | What is in it |
 |---|---|
