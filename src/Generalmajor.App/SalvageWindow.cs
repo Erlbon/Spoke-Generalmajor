@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Generalmajor.Engine;
+using Roda.Common;
 
 namespace Generalmajor.App;
 
@@ -261,7 +262,7 @@ internal sealed class SalvageWindow : ToolWindow, IPictures
     private static void ImageStrip(DrawingContext g, Drawn on)
     {
         g.DrawRectangle(Theme.SlateDark, null, new(on.RenderSize));
-        g.Write("No partitions that can be read", Theme.Credit, new(6, 0, Math.Max(0, on.ActualWidth - 12), on.ActualHeight), Theme.TextDim, on);
+        g.Write(RodaLanguage.Text("No partitions that can be read"), Theme.Credit, new(6, 0, Math.Max(0, on.ActualWidth - 12), on.ActualHeight), Theme.TextDim, on);
     }
 
     private void ChosenLines(SalvagePatient p, List<string> lines, List<string> warn, List<string> danger, List<LookButton> buttons)

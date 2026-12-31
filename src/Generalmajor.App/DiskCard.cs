@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Generalmajor.Engine;
+using Roda.Common;
 
 namespace Generalmajor.App;
 
@@ -140,7 +141,7 @@ internal sealed class DiskCard : EdgeBox
         var (w, h) = (on.ActualWidth, on.ActualHeight);
         if (disk.Size <= 0) return;
         var scale = w / disk.Size;
-        if (disk.Partitions.Count == 0) g.Write("Empty", Theme.Credit, new(6, 0, Math.Max(0, w - 12), h), Theme.TextDim, on);
+        if (disk.Partitions.Count == 0) g.Write(RodaLanguage.Text("Empty"), Theme.Credit, new(6, 0, Math.Max(0, w - 12), h), Theme.TextDim, on);
         foreach (var (offset, size, p) in disk.Segments())
         {
             var (x, pw) = (Math.Round(offset * scale), Math.Max(2, Math.Round(size * scale)));
@@ -150,7 +151,7 @@ internal sealed class DiskCard : EdgeBox
                 g.Fill(Theme.Clear(colour, 70), new(x, 0, pw, h));
                 g.Frame(colour, new(x, 0, pw, h));
             }
-            if (pw > 50) g.Write(SegmentText(size, p, partText), Theme.Credit, new(x + 6, 0, pw - 10, h - 6), off ? Theme.TextFaint : p is null ? Theme.TextDim : Theme.Text, on);
+            if (pw > 50) g.Write(RodaLanguage.Text(SegmentText(size, p, partText)), Theme.Credit, new(x + 6, 0, pw - 10, h - 6), off ? Theme.TextFaint : p is null ? Theme.TextDim : Theme.Text, on);
         }
     }
 

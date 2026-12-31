@@ -58,7 +58,11 @@ internal static class Program
         Theme.Give(app.Resources);
         foreach (var file in new[] { "Roda-Look/Window", "Roda-Look/ScrollBar", "Fields" })
             app.Resources.MergedDictionaries.Add(new() { Source = new($"/Generalmajor;component/{file}.xaml", UriKind.Relative) });
-        if (!ToolWindow.OffScreen) Pc.OwnFolder = RodaSettings.ProgramFolder("Generalmajor", Pc.OwnFolder);
+        if (!ToolWindow.OffScreen)
+        {
+            Pc.OwnFolder = RodaSettings.ProgramFolder("Generalmajor", Pc.OwnFolder);
+            RodaLanguage.Start(app.Resources);
+        }
         ToolWindow? window = null;
         app.DispatcherUnhandledException += (_, e) =>
         {
@@ -74,7 +78,7 @@ internal static class Program
         catch (Exception e) when (ToolWindow.OffScreen) { File.WriteAllText(launch.Render + ".error.txt", e.ToString()); return 1; }
         if (!ToolWindow.OffScreen)
         {
-            RodaErrors.Catch(app, "Generalmajor");   // for what the window's own red bar cannot show
+            RodaErrors.Catch(app, "Generalmajor", RodaLanguage.Norwegian);   // for what the window's own red bar cannot show
             WindowPlace.Remember(window, "Generalmajor", window.GetType().Name);
         }
         app.SessionEnding += (_, e) => e.Cancel = !window.WindowsEnds();

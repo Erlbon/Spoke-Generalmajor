@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Generalmajor.Engine;
+using Roda.Common;
 
 namespace Generalmajor.App;
 
@@ -15,8 +16,9 @@ internal sealed class SalvageItem : TreeViewItem
     public SalvageItem(SalvageTree tree, SalvageNode node, Action<SalvageNode, bool> ticked)
     {
         (this.tree, Node) = (tree, node);
+        RodaLanguage.SetKeep(this, true);
         SetResourceReference(StyleProperty, typeof(TreeViewItem));
-        System.Windows.Automation.AutomationProperties.SetName(this, tree.Text(node));
+        System.Windows.Automation.AutomationProperties.SetName(this, Named);
         Tick();
         void Changed(object sender, RoutedEventArgs e)
         {
@@ -28,6 +30,9 @@ internal sealed class SalvageItem : TreeViewItem
         // Read when it is opened.
         if (node.IsDir) Items.Add("...");
     }
+
+    /// <summary>A name that was found stays as it is; a partition's and a lost one's come with the program's own words.</summary>
+    private string Named => Node.Flags == "P" || Node.IsLost ? RodaLanguage.Text(tree.Text(Node)) : tree.Text(Node);
 
     public void Tick() => tick.IsChecked = tree.Checked(Node);
 
@@ -45,7 +50,7 @@ internal sealed class SalvageItem : TreeViewItem
         Header = new DockPanel
         {
             Margin = new(0, 1, 0, 1),
-            Children = { tick, picture, time, size, new TextBlock { Text = tree.Text(n), TextTrimming = TextTrimming.CharacterEllipsis, Foreground = n.NameOnly ? Theme.Bad : n.IsLost ? Theme.Gold : Theme.Text } },
+            Children = { tick, picture, time, size, new TextBlock { Text = Named, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = n.NameOnly ? Theme.Bad : n.IsLost ? Theme.Gold : Theme.Text } },
         };
     }
 }
