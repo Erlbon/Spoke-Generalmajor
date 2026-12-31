@@ -1,17 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
     <AssemblyName>Generalmajor</AssemblyName>
     <RootNamespace>Generalmajor.App</RootNamespace>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Generalmajor.ico</ApplicationIcon>
-    <!-- Ianitor's measures are in pixels: Windows scales the window, and draws its text sharp. -->
-    <ApplicationHighDpiMode>DpiUnawareGdiScaled</ApplicationHighDpiMode>
-    <!-- Labels as Windows PowerShell draws them for Ianitor: this sets the spacing of every page. -->
-    <ApplicationUseCompatibleTextRendering>true</ApplicationUseCompatibleTextRendering>
-    <NoWarn>$(NoWarn);WFO1000</NoWarn>
     <SelfContained Condition="'$(_IsPublishing)' == 'true'">true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
@@ -26,5 +21,6 @@
     <ProjectReference Include="..\Generalmajor.Engine\Generalmajor.Engine.csproj" />
     <EmbeddedResource Include="*.ico" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
+  <Import Project="..\..\Roda-Look\Roda-Look.props" />
   <Import Project="..\..\bundle\Bundle.targets" />
 </Project>

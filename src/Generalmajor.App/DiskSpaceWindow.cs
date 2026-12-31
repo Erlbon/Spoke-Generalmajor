@@ -1,29 +1,33 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
 using Generalmajor.Engine;
 
 namespace Generalmajor.App;
 
 /// <summary>What fills a disk: a map of its folders, and lists beside it. It only reads.</summary>
-internal sealed class DiskSpaceForm : ToolForm, IPictures
+internal sealed class DiskSpaceWindow : ToolWindow, IPictures
 {
     private readonly Launch launch;
     private readonly bool test;
     private readonly SpaceNode top = SpaceNode.ThisPc();
     private readonly SpaceWalk walk;
     private readonly CancellationTokenSource stop = new();
-    private readonly System.Windows.Forms.Timer themeTimer = new() { Interval = 2000 };
-    private readonly ToolTip tips = new() { InitialDelay = 300, ReshowDelay = 100, AutoPopDelay = 15000 };
     private readonly string dossier = SpacePrograms.Dossier, explorer = SpacePrograms.Explorer, winDirStat = SpacePrograms.WinDirStat;
     private Task reading = Task.CompletedTask;
     private double seconds;
+    private bool gone;
     private string note = "";
 
-    private FlowLayoutPanel bar = null!, crumb = null!;
-    private RoundButton back = null!, up = null!, files = null!, save = null!, wds = null!, colour = null!, find = null!, stopButton = null!;
+    private WrapPanel bar = null!, crumb = null!;
+    private LookButton back = null!, up = null!, files = null!, save = null!, wds = null!, colour = null!, find = null!, stopButton = null!;
     private TextBox findBox = null!;
-    private Label foot = null!;
+    private TextBlock foot = null!;
     private SpaceMap map = null!;
     private SpaceSide side = null!;
 
@@ -45,58 +49,47 @@ internal sealed class DiskSpaceForm : ToolForm, IPictures
 
     public string NowName => Now.IsTop ? "This PC" : Now.ShowName;
 
-    public DiskSpaceForm(Launch launch) : base("Disk space", 1040, 660, "diskspace")
+    public DiskSpaceWindow(Launch launch) : base("Disk space", 1040, 660, "diskspace")
     {
         this.launch = launch;
         test = launch.Fake.Length > 0;
         walk = new(top);
-        MinimumSize = new(720, 480);
-        KeyPreview = true;
-        KeyDown += Shortcut;
+        (MinWidth, MinHeight) = (720, 480);
+        PreviewKeyDown += Shortcut;
         Build();
-        Shown += async (_, _) => await (reading = Read());
-        FormClosed += (_, _) =>
-        {
-            stop.Cancel();
-            themeTimer.Dispose();
-        };
+        ContentRendered += async (_, _) => await (reading = Read());
         // Roda's theme picked anew: the same window in its colours.
+        var themeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         themeTimer.Tick += (_, _) =>
         {
-            if (!CanFocus || !Theme.Changed()) return;
+            if (!IsFree || !Theme.Changed()) return;
             var typed = findBox.Text;
-            Make.Clear(Controls);
-            (BackColor, ForeColor) = (Theme.Slate, Theme.Text);
+            Recolour();
             Build();
             findBox.Text = typed;
         };
         if (!OffScreen) themeTimer.Start();
+        Closed += (_, _) =>
+        {
+            gone = true;
+            stop.Cancel();
+            themeTimer.Stop();
+        };
     }
 
     // ---------------------------------------------------------------- the window
 
-    private RoundButton Button(string text, string icon, string tip, Action click)
-    {
-        var b = new RoundButton(text, 10, 30)
-        {
-            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Image = SpaceIcons.Get(icon), ImageAlign = ContentAlignment.MiddleLeft, TextImageRelation = TextImageRelation.ImageBeforeText,
-            Padding = new(6, 0, 6, 0), Margin = new(0, 0, 6, 0),
-        };
-        tips.SetToolTip(b, tip);
-        b.Click += (_, _) => click();
-        return b;
-    }
+    private static LookButton Button(string text, string icon, string tip, Action click) => new(text, icon, click, Theme.Amber) { ToolTip = tip, Margin = new(0, 3, 6, 3) };
 
     private void Build()
     {
-        bar = new() { Dock = DockStyle.Top, Height = 46, BackColor = Theme.SlateDark, WrapContents = false, Padding = new(8, 8, 8, 0) };
         back = Button("Back", "back", "Back to where you were before (Backspace)", () => { walk.Back(); Moved(); });
         up = Button("Up", "up", "To the folder above (Alt+Up)", () => { if (walk.Up is { } t) Go(t); });
         files = dossier.Length > 0 ? Button("Open in Dossier", "folder", "Open this folder in Dossier, the file manager", () => Open(dossier, $"\"{Now.Path.TrimEnd('\\')}\\.\"", "Dossier"))
             : explorer.Length > 0 ? Button("Open in Explorer", "folder", "Open this folder in Explorer, the file manager", () => Open(explorer, SpacePrograms.Argument(Now), "Explorer"))
             : Button("Open in Dossier", "folder", "Dossier is not on this stick", () => { });
         save = Button("Save list", "save", "Save the folders and files under this folder as a text file or a CSV for a spreadsheet (Ctrl+S)", SaveList);
-        wds = Button("Open in WinDirStat", "map", winDirStat.Length > 0 ? "Open this folder in WinDirStat (it can delete files; it asks first)" : "WinDirStat is not on this PC",
+        wds = Button("Open in WinDirStat", "space", winDirStat.Length > 0 ? "Open this folder in WinDirStat (it can delete files; it asks first)" : "WinDirStat is not on this PC",
             () => Open(winDirStat, Now.IsTop ? string.Join(' ', top.Kids.Select(SpacePrograms.Argument)) : SpacePrograms.Argument(Now), "WinDirStat"));
         colour = Button(ByKind ? "Colour: kinds" : "Colour: folders", "colour", "Switch the colours of the blocks between folders and kinds of file", () =>
         {
@@ -104,70 +97,52 @@ internal sealed class DiskSpaceForm : ToolForm, IPictures
             colour.Text = ByKind ? "Colour: kinds" : "Colour: folders";
             Redraw();
         });
-        findBox = Make.Input("", 150);
-        (findBox.Font, findBox.Margin) = (Theme.Ui, new(6, 4, 4, 0));
-        tips.SetToolTip(findBox, "A part of a name: folders and files of 1 MB and more under this folder (Enter finds)");
-        findBox.KeyDown += (_, e) =>
+        findBox = Make.Input("", 150).At(6, 3, 6, 3);
+        findBox.VerticalAlignment = VerticalAlignment.Center;
+        findBox.ToolTip = "A part of a name: folders and files of 1 MB and more under this folder (Enter finds)";
+        findBox.PreviewKeyDown += (_, e) =>
         {
-            if (e.KeyCode == Keys.Enter) Find();
-            else if (e.KeyCode == Keys.Escape) { findBox.Text = ""; SetPick(null); }
+            if (e.Key == Key.Enter) Find();
+            else if (e.Key == Key.Escape) { findBox.Text = ""; SetPick(null); }
             else return;
-            e.Handled = e.SuppressKeyPress = true;
+            e.Handled = true;
         };
         find = Button("Find", "find", "Find folders and files under this folder whose name holds the text (Enter)", Find);
-        bar.Controls.AddRange(back, up, files, save, wds, colour, findBox, find);
-        // Windows shows no tip on a greyed button: the bar behind it says why.
-        bar.MouseMove += (_, e) =>
-        {
-            var why = bar.GetChildAtPoint(e.Location) is { Enabled: false } b ? tips.GetToolTip(b) : "";
-            if (tips.GetToolTip(bar) != why) tips.SetToolTip(bar, why);
-        };
+        bar = Make.Flow(back, up, files, save, wds, colour, findBox, find).At(8, 5, 8, 2);
+        crumb = new() { Margin = new(14, 0, 14, 6) };
+        var head = new StackPanel { Background = Theme.SlateDark, Children = { bar, crumb } };
 
-        var crumbBar = new Panel { Dock = DockStyle.Top, Height = 30, BackColor = Theme.SlateDark };
-        crumb = new() { AutoSize = true, WrapContents = false, BackColor = Color.Transparent, Location = new(14, 4) };
-        crumbBar.Controls.Add(crumb);
+        foot = Make.Label("", dim: true, font: Theme.Small);
+        var footBar = new Border { Child = foot, BorderBrush = Theme.Line, BorderThickness = new(0, 1, 0, 0), Padding = new(10, 5, 10, 5), SnapsToDevicePixels = true };
 
-        var footBar = new Panel { Dock = DockStyle.Bottom, Height = 28, BackColor = Theme.Slate };
-        footBar.Paint += (_, e) => Make.Fill(e.Graphics, Theme.Line, 0, 0, footBar.Width, 1);
-        foot = Make.Label("", dim: true);
-        (foot.Location, foot.Font) = (new(10, 6), new("Calibri", 10));
-        footBar.Controls.Add(foot);
-
-        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.Slate, Padding = new(8) };
-        body.ColumnStyles.Add(new(SizeType.Percent, 70));
-        body.ColumnStyles.Add(new(SizeType.Percent, 30));
-        body.RowStyles.Add(new(SizeType.Percent, 100));
-        map = new(this, tips) { Dock = DockStyle.Fill, BackColor = Theme.Slate, Margin = new(0, 0, 8, 0) };
-        side = new(this, tips) { Dock = DockStyle.Fill, BackColor = Theme.Slate, Margin = new(0) };
-        body.Controls.Add(map, 0, 0);
-        body.Controls.Add(side, 1, 0);
-
-        stopButton = new("Stop", 110, 30, "stop") { Visible = !Done, Enabled = !stop.IsCancellationRequested };
-        tips.SetToolTip(stopButton, "Stop reading, and show what has been read so far");
+        stopButton = new("Stop", "stop") { ToolTip = "Stop reading, and show what has been read so far", MinWidth = 110, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 100, 0, 0), IsEnabled = !stop.IsCancellationRequested };
+        stopButton.Show(!Done);
         stopButton.Click += (_, _) =>
         {
             stop.Cancel();
-            stopButton.Enabled = false;
+            stopButton.IsEnabled = false;
             Say("Stopping ...");
         };
-        map.Controls.Add(stopButton);
-        map.Resize += (_, _) => stopButton.Location = new((map.Width - stopButton.Width) / 2, map.Height / 2 + 34);
+        (map, side) = (new(this) { Margin = new(0, 0, 8, 0) }, new(this));
+        var body = new Grid { Margin = new(8), ColumnDefinitions = { new() { Width = new(70, GridUnitType.Star) }, new() { Width = new(30, GridUnitType.Star) } }, Children = { map, stopButton, side } };
+        Grid.SetColumn(side, 1);
 
-        Controls.AddRange(body, footBar, crumbBar, bar);
-        body.BringToFront();
+        DockPanel.SetDock(head, Dock.Top);
+        DockPanel.SetDock(footBar, Dock.Bottom);
+        Body = new DockPanel { Children = { head, footBar, body } };
         Moved();
     }
 
     private void Redraw()
     {
-        map.Invalidate();
-        side.Invalidate();
+        map.InvalidateVisual();
+        side.InvalidateVisual();
     }
 
     private void Say(string message)
     {
         Message = message;
-        map.Invalidate();
+        map.InvalidateVisual();
     }
 
     private void Note(string text)
@@ -176,7 +151,6 @@ internal sealed class DiskSpaceForm : ToolForm, IPictures
         foot.Text = "Reads only: nothing in this window can delete."
             + (!Done ? "" : test ? " Read from a saved gdu list." : $" Scanned by Generalmajor in {Math.Max(1, Math.Round(seconds)).ToString(CultureInfo.InvariantCulture)} s.")
             + (note.Length > 0 ? "  " + note : "");
-        tips.SetToolTip(foot, note);
     }
 
     private string CrumbText(SpaceNode n) => n.IsTop ? "This PC" : n.Parent is { IsTop: false } ? n.ShowName : test ? $"{n.ShowName} ({Words.Size(n.Size)} used)" : SpaceDrives.Text(n);
@@ -184,29 +158,24 @@ internal sealed class DiskSpaceForm : ToolForm, IPictures
     /// <summary>The path, the buttons, the foot, the map and the lists, after a move.</summary>
     private void Moved()
     {
-        crumb.SuspendLayout();
-        Make.Clear(crumb.Controls);
+        crumb.Children.Clear();
         var trail = walk.Trail;
         foreach (var n in trail)
         {
-            var l = Make.Label(CrumbText(n));
-            l.Margin = new(0);
-            crumb.Controls.Add(l);
-            if (n == trail[^1]) { (l.ForeColor, l.Font) = (Theme.Amber, Theme.UiBold); break; }
-            (l.ForeColor, l.Cursor) = (Theme.TextDim, Cursors.Hand);
-            l.Click += (_, _) => Go(n);
-            tips.SetToolTip(l, "Go back to " + l.Text);
-            var sep = Make.Label(" > ", dim: true);
-            sep.Margin = new(0);
-            crumb.Controls.Add(sep);
+            if (n == trail[^1]) { crumb.Children.Add(Make.Label(CrumbText(n), font: Theme.UiBold, colour: Theme.Amber)); break; }
+            var l = Make.Label(CrumbText(n), dim: true);
+            l.Cursor = Cursors.Hand;
+            l.MouseLeftButtonUp += (_, _) => Go(n);
+            l.ToolTip = "Go back to " + l.Text;
+            crumb.Children.Add(l);
+            crumb.Children.Add(Make.Label("  >  ", dim: true));
         }
-        crumb.ResumeLayout();
 
-        back.Enabled = Done && walk.CanBack;
-        up.Enabled = Done && walk.Up is not null;
-        colour.Enabled = find.Enabled = save.Enabled = Done;
-        files.Enabled = Done && !Now.IsTop && (dossier.Length > 0 || explorer.Length > 0);
-        wds.Enabled = winDirStat.Length > 0 && (Now.IsTop ? top.Kids.Count > 0 : Done);
+        back.IsEnabled = Done && walk.CanBack;
+        up.IsEnabled = Done && walk.Up is not null;
+        colour.IsEnabled = find.IsEnabled = save.IsEnabled = Done;
+        files.IsEnabled = Done && !Now.IsTop && (dossier.Length > 0 || explorer.Length > 0);
+        wds.IsEnabled = winDirStat.Length > 0 && (Now.IsTop ? top.Kids.Count > 0 : Done);
         Note(note);
         Redraw();
     }
@@ -217,14 +186,15 @@ internal sealed class DiskSpaceForm : ToolForm, IPictures
         Moved();
     }
 
-    private void Shortcut(object? sender, KeyEventArgs e)
+    private void Shortcut(object sender, KeyEventArgs e)
     {
+        var (key, alt, control) = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers.HasFlag(ModifierKeys.Alt), Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
         // Typing in the Find box.
-        if (findBox.Focused && !e.Control && !e.Alt) return;
-        if (e.KeyCode == Keys.Back || e is { Alt: true, KeyCode: Keys.Left }) back.PerformClick();
-        else if (e is { Alt: true, KeyCode: Keys.Up }) up.PerformClick();
-        else if (e is { Control: true, KeyCode: Keys.S }) save.PerformClick();
-        else if (e is { Control: true, KeyCode: Keys.F }) { findBox.Focus(); findBox.SelectAll(); }
+        if (findBox.IsKeyboardFocused && !control && !alt) return;
+        if (key == Key.Back || alt && key == Key.Left) back.Press();
+        else if (alt && key == Key.Up) up.Press();
+        else if (control && key == Key.S) save.Press();
+        else if (control && key == Key.F) { findBox.Focus(); findBox.SelectAll(); }
         else return;
         e.Handled = true;
     }
@@ -250,16 +220,12 @@ internal sealed class DiskSpaceForm : ToolForm, IPictures
 
     private void SaveList()
     {
-        using var d = new SaveFileDialog
-        {
-            Title = "Save the list", FileName = SpaceList.FileName(Now), Filter = "Text file (*.txt)|*.txt|CSV for a spreadsheet (*.csv)|*.csv", RestoreDirectory = true,
-            InitialDirectory = Stick.Letters().FirstOrDefault() is { } l ? l + @":\" : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-        };
-        if (d.ShowDialog(this) != DialogResult.OK) return;
+        if (Ask.SaveAs(this, "Save the list", SpaceList.FileName(Now), "Text file (*.txt)|*.txt|CSV for a spreadsheet (*.csv)|*.csv",
+            Stick.Letters().FirstOrDefault() is { } l ? l + @":\" : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)) is not { } file) return;
         try
         {
-            SpaceList.Save(Now, d.FileName);
-            Note("The list is saved: " + d.FileName);
+            SpaceList.Save(Now, file);
+            Note("The list is saved: " + file);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { Note("The list was NOT saved: " + e.Message); }
     }
@@ -293,20 +259,20 @@ internal sealed class DiskSpaceForm : ToolForm, IPictures
                 var run = reader.Run();
                 while (await Task.WhenAny(run, Task.Delay(150)) != run)
                 {
-                    if (IsDisposed) return;
+                    if (gone) return;
                     if (!stop.IsCancellationRequested) Say($"Reading {root.TrimEnd('\\')} ... {Math.Round((clock.Elapsed - since).TotalSeconds).ToString(CultureInfo.InvariantCulture)} s\r\nA full disk takes a minute or so; nothing on it is changed.");
                 }
                 await run;
-                if (IsDisposed) return;
+                if (gone) return;
                 if (reader.Error.Length == 0) top.AddDrive(reader.Root);
                 if (SpaceDrives.Missed(root, reader.Error, reader.Unread, stop.IsCancellationRequested ? 0 : used - reader.Root.Size, Pc.IsAdmin) is { Length: > 0 } missed) notes.Add(missed);
             }
             if (stop.IsCancellationRequested) notes.Insert(0, "Stopped before all was read: the sizes here are only a part.");
         }
-        if (IsDisposed) return;
+        if (gone) return;
         seconds = clock.Elapsed.TotalSeconds;
         Done = true;
-        stopButton.Visible = false;
+        stopButton.Show(false);
         note = string.Join(' ', notes);
         walk.Go(walk.Home, false);
         Moved();
@@ -322,11 +288,11 @@ internal sealed class DiskSpaceForm : ToolForm, IPictures
             switch (what)
             {
                 case "open" when top.At(value) is { } n: walk.Go(n, false); Moved(); break;
-                case "colour": colour.PerformClick(); break;
-                case "find": findBox.Text = value; find.PerformClick(); break;
+                case "colour": colour.Press(); break;
+                case "find": findBox.Text = value; find.Press(); break;
                 case "kind": ShowKind(value); break;
                 // Not Save list: it asks where.
-                case "press" when bar.Controls.OfType<RoundButton>().FirstOrDefault(b => b.Text == value) is { } b && b != save && test: b.PerformClick(); break;
+                case "press" when bar.Children.OfType<LookButton>().FirstOrDefault(b => b.Text == value) is { } b && b != save && test: b.Press(); break;
             }
         }
         await Task.Delay(100);

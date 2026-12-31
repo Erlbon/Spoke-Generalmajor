@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO;
+using System.Windows;
 using Generalmajor.Engine;
 
 namespace Generalmajor.App;
@@ -50,45 +52,46 @@ internal static class Program
     private static int Main(string[] args)
     {
         var launch = new Launch(args);
-        ApplicationConfiguration.Initialize();
-        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-        ToolForm.OffScreen = launch.Render.Length > 0;
-        var failed = false;
-        ToolForm? form = null;
-        Application.ThreadException += (_, e) =>
+        ToolWindow.OffScreen = launch.Render.Length > 0;
+        var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+        Theme.Give(app.Resources);
+        foreach (var file in new[] { "Roda-Look/Buttons", "Roda-Look/ScrollBar", "Fields" })
+            app.Resources.MergedDictionaries.Add(new() { Source = new($"/Generalmajor;component/{file}.xaml", UriKind.Relative) });
+        ToolWindow? window = null;
+        app.DispatcherUnhandledException += (_, e) =>
         {
-            if (ToolForm.OffScreen)
+            e.Handled = true;
+            if (ToolWindow.OffScreen)
             {
                 File.WriteAllText(launch.Render + ".error.txt", e.Exception.ToString());
-                failed = true;
-                Application.Exit();
+                app.Shutdown(1);
             }
-            else form?.ShowError(e.Exception);
+            else window?.ShowError(e.Exception);
         };
-        try { form = Tools.Make(launch); }
-        catch (Exception e) when (ToolForm.OffScreen) { File.WriteAllText(launch.Render + ".error.txt", e.ToString()); return 1; }
-        if (ToolForm.OffScreen) form.Shown += async (_, _) => { await Draw(form, launch); form.Close(); };
-        Application.Run(form);
-        return failed ? 1 : 0;
+        try { window = Tools.Make(launch); }
+        catch (Exception e) when (ToolWindow.OffScreen) { File.WriteAllText(launch.Render + ".error.txt", e.ToString()); return 1; }
+        app.SessionEnding += (_, e) => e.Cancel = !window.WindowsEnds();
+        if (ToolWindow.OffScreen) window.ContentRendered += async (_, _) => { await Draw(window, launch); window.Close(); };
+        return app.Run(window);
     }
 
-    private static async Task Draw(ToolForm form, Launch launch)
+    private static async Task Draw(ToolWindow window, Launch launch)
     {
         // A pretend disk only: no picture may run anything on a real one.
         Ask.Picture = d => d.SavePicture(Path.ChangeExtension(launch.Render, null) + "-ask.png");
         await Task.Delay(300);
-        if (form is GeneralForm g && launch.Select.Length > 0)
+        if (window is GeneralWindow g && launch.Select.Length > 0)
         {
             if (launch.Select.Split(':') is [var d, var p]) g.Disks.Choose(int.Parse(d, CultureInfo.InvariantCulture), p == "0" ? null : int.Parse(p, CultureInfo.InvariantCulture));
             await Task.Delay(200);
             if (launch is { Press.Length: > 0, Storage.IsTest: true })
             {
-                g.Disks.ActionButtons.First(b => b.Text == launch.Press).PerformClick();
+                g.Disks.ActionButtons.First(b => b.Text == launch.Press).Press();
                 await Task.Delay(300);
             }
         }
-        if (form is IPictures own) await own.Prepare(launch);
-        form.SavePicture(launch.Render);
+        if (window is IPictures own) await own.Prepare(launch);
+        window.SavePicture(launch.Render);
     }
 }
 
@@ -101,14 +104,14 @@ internal interface IPictures
 /// <summary>The windows, by name.</summary>
 internal static class Tools
 {
-    public static ToolForm Make(Launch launch) => launch.Tool switch
+    public static ToolWindow Make(Launch launch) => launch.Tool switch
     {
-        "diskspace" => new DiskSpaceForm(launch),
-        "fakecheck" => new LitmusForm(launch),
-        "testdisk" => new TestDiskForm(launch),
-        "unformat" => new SalvageForm(launch),
-        "effigi" => new EffigiForm(launch),
-        "footgun" => new ViperForm(launch),
-        _ => new GeneralForm(launch),
+        "diskspace" => new DiskSpaceWindow(launch),
+        "fakecheck" => new LitmusWindow(launch),
+        "testdisk" => new TestDiskWindow(launch),
+        "unformat" => new SalvageWindow(launch),
+        "effigi" => new EffigiWindow(launch),
+        "footgun" => new ViperWindow(launch),
+        _ => new GeneralWindow(launch),
     };
 }

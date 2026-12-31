@@ -1,24 +1,32 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
 using Generalmajor.Engine;
 using static Generalmajor.App.EffigiLook;
+using Path = System.IO.Path;
 
 namespace Generalmajor.App;
 
 /// <summary>Copies a disk to a new disk or an image file. The two columns at the top stay on screen; the one band below them changes.</summary>
-internal sealed partial class EffigiForm : ToolForm, IPictures
+internal sealed partial class EffigiWindow : ToolWindow, IPictures
 {
     private sealed record Status(string Phase = "", string Area = "", EffigiProgress? Progress = null, string Message = "", string Folder = "", string Report = "", string EwfReport = "", IReadOnlyList<EffigiStep>? Steps = null);
 
     private readonly Launch launch;
     private readonly IStorage storage;
     private readonly ScrollPage page;
-    private readonly RoundButton again = Button("Look again", "refresh");
+    private readonly LookButton again = Button("Look again", "refresh");
     private readonly Head fromHead, toHead;
-    private readonly Canvas fromList = new() { BackColor = Theme.Slate }, toList = new() { BackColor = Theme.Slate }, arrow = new() { BackColor = Theme.Slate };
-    private readonly FlowLayoutPanel band = ScrollPage.CardList(246);
-    private readonly System.Windows.Forms.Timer timer = new() { Interval = 500 }, countTimer = new() { Interval = 1000 };
+    private readonly StackPanel fromList = new(), toList = new(), band = new(), arrow = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock arrowWords = Make.Label("", dim: true, font: Theme.Small);
+    private readonly ColumnDefinition gap = new();
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(500) }, countTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     private IReadOnlyList<EffigiDisk> disks = [];
     private IReadOnlyList<EffigiVolume> volumes = [];
@@ -46,22 +54,36 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
     private DateTime jobStart, lastWord, mapRead;
     private bool closeAsked;
     private IReadOnlyList<EffigiRun> domain = [], copied = [], unread = [];
-    private Control? oldBar, focusMe;
+    private FrameworkElement? oldBar;
+    private UIElement? focusMe;
     private Process? back;
-    private int lastWidth;
+    private bool gone;
 
-    public EffigiForm(Launch launch) : base("Effigi (copy to a new disk)", 1000, 720, "effigi")
+    public EffigiWindow(Launch launch) : base("Effigi (copy to a new disk)", 1000, 720, "effigi")
     {
         (this.launch, storage) = (launch, launch.Storage);
         (folded, everyByte) = (launch.Disk >= 0, launch.Has("--every-byte"));
         page = new(this);
-        var h = Make.Header("Effigi");
-        h.Location = new(18, 12);
-        var sub = Make.Label("Effigi copies all the partitions from one disk onto another, creating a copy. The From disk is not changed.", dim: true);
-        sub.Location = new(20, 46);
+        page.Add(Make.Beside(new StackPanel
+        {
+            Children =
+            {
+                Make.Header("Effigi"),
+                Make.Label("Effigi copies all the partitions from one disk onto another, creating a copy. The From disk is not changed.", dim: true).At(2, 4, 0, 14),
+            },
+        }, again));
         (fromHead, toHead) = (new(this, true), new(this, false));
-        arrow.Paint += (_, e) => Arrow(arrow, e.Graphics, IsConvert ? "converts to" : "copies to");
-        page.Root.Controls.AddRange(h, sub, again, fromHead, toHead, fromList, toList, arrow, band);
+        arrow.Children.Add(new Polygon { Fill = Theme.Amber, Points = [new(6, 13), new(36, 13), new(36, 0), new(62, 22), new(36, 44), new(36, 31), new(6, 31)] });
+        arrowWords.HorizontalAlignment = HorizontalAlignment.Center;
+        arrow.Children.Add(arrowWords);
+        var columns = page.Add(new Grid { ColumnDefinitions = { new(), gap, new() }, RowDefinitions = { new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto } } });
+        foreach (var (column, row, what) in new (int, int, UIElement)[] { (0, 0, fromHead), (2, 0, toHead), (0, 1, fromList), (1, 1, arrow), (2, 1, toList) })
+        {
+            Grid.SetColumn(what, column);
+            Grid.SetRow(what, row);
+            columns.Children.Add(what);
+        }
+        page.Add(band);
         page.AddFoot((storage.IsTest ? "TEST DISKS: image files, no real disk is touched. " : "")
             + "Effigi is an open-source disk cloning tool. It copies the way GNU ddrescue does, the good parts of a failing disk first, with code of its own. Each copy keeps its progress file, log and partition table backups in "
             + (Root is { Length: > 0 } r && !Pc.IsPe ? r : @"\ianitorpe\copies on the stick") + ".");
@@ -74,18 +96,17 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             countTimer.Stop();
             StartJob();
         };
-        Resize += (_, _) =>
-        {
-            if (Math.Abs(page.Root.ClientSize.Width - lastWidth) <= 8) return;
-            lastWidth = page.Root.ClientSize.Width;
-            ShowAll();
-        };
-        Load += (_, _) =>
+        Loaded += (_, _) =>
         {
             ReadDisks();
             if (!Pc.IsPe && !storage.IsTest && note.Length == 0) note = Words.Why("outside", "copyto");
-            lastWidth = page.Root.ClientSize.Width;
             ShowAll();
+        };
+        Closed += (_, _) =>
+        {
+            gone = true;
+            timer.Stop();
+            countTimer.Stop();
         };
     }
 
@@ -266,7 +287,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         (old, to, resume, looking, note, noteBad) = (null, toImage ? null : to, null, path, $"Looking at {Path.GetFileName(path)} ...", false);
         ShowAll();
         var (found, why) = await Task.Run(() => EffigiImages.Source(path));
-        if (IsDisposed || step != "pick" || looking != path || !fromImage) return;
+        if (gone || step != "pick" || looking != path || !fromImage) return;
         var keep = to is { IsImageTarget: false } t ? t.Number : -1;
         (old, looking) = (found, "");
         (note, noteBad) = (old is null ? $"{Path.GetFileName(path)}: {why}" : "", old is null);
@@ -278,14 +299,13 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
 
     private void PickOtherImage()
     {
-        using var d = new OpenFileDialog { Title = "Effigi: the image file to copy from", Filter = $"Disk images|{Endings}|All files (*.*)|*.*" };
-        if (d.ShowDialog(this) == DialogResult.OK) PickImage(d.FileName);
+        if (Ask.Open(this, "Effigi: the image file to copy from", $"Disk images|{Endings}|All files (*.*)|*.*") is { } file) PickImage(file);
     }
 
     private void PickImageFolder()
     {
-        using var d = new FolderBrowserDialog { Description = "Effigi: the Clonezilla image folder to copy from", UseDescriptionForTitle = true };
-        if (d.ShowDialog(this) == DialogResult.OK) PickImage(d.SelectedPath);
+        var d = new Microsoft.Win32.OpenFolderDialog { Title = "Effigi: the Clonezilla image folder to copy from" };
+        if (d.ShowDialog(this) == true) PickImage(d.FolderName);
     }
 
     private void PickVolume(EffigiVolume v)
@@ -339,37 +359,26 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
     // ---------------------------------------------------------------- the two columns
 
     /// <summary>The heading over a column: its colour, what happens to what is in it, and the Disk / Image file switch.</summary>
-    private sealed class Head : Panel
+    private sealed class Head : DockPanel
     {
-        private readonly EffigiForm form;
+        private readonly EffigiWindow form;
         private readonly bool isOld;
-        private readonly Label title = Make.Label("", heading: true), dim = Make.Label("", dim: true);
-        private readonly Choice disk = new("Disk", 24), image = new("Image file", 24);
-        private readonly FlowLayoutPanel both = new() { WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Theme.Slate, Margin = Padding.Empty };
+        private readonly TextBlock title = Make.Heading(""), dim = Make.Label("", dim: true).At(8, 0, 8, 0);
+        private readonly LookButton disk = Choice("Disk", view: true), image = Choice("Image file", view: true);
 
-        public Head(EffigiForm form, bool isOld)
+        public Head(EffigiWindow form, bool isOld)
         {
-            (this.form, this.isOld, Height, BackColor) = (form, isOld, 26, Theme.Slate);
-            (title.ForeColor, title.Location) = (Accent(isOld), new(12, 2));
-            both.Controls.AddRange(disk, image);
-            Controls.AddRange(title, dim, both);
+            (this.form, this.isOld, Margin) = (form, isOld, new(0, 0, 0, 6));
+            title.Foreground = Accent(isOld);
+            var both = new StackPanel { Orientation = Orientation.Horizontal, Children = { disk, image } };
+            SetDock(both, Dock.Right);
+            Children.Add(both);
+            Children.Add(new Rectangle { Width = 4, Height = 18, Margin = new(0, 0, 8, 0), Fill = Accent(isOld) });
+            title.VerticalAlignment = dim.VerticalAlignment = VerticalAlignment.Center;
+            Children.Add(title);
+            Children.Add(dim);
             disk.Click += (_, _) => form.SetMode(isOld, false);
             image.Click += (_, _) => form.SetMode(isOld, true);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            Make.Fill(e.Graphics, Accent(isOld), 0, 4, 4, 18);
-        }
-
-        protected override void OnLayout(LayoutEventArgs e)
-        {
-            base.OnLayout(e);
-            dim.Location = new(title.Right + 8, 6);
-            both.Location = new(Width - both.Width - 2, 1);
-            // The dim words give way to the switch when the column is narrow.
-            dim.Visible = title.Right + 8 + dim.PreferredWidth < both.Left - 6;
         }
 
         public void Say()
@@ -378,20 +387,18 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             var live = form.step == "pick";
             title.Text = (isOld ? "From " : "To ") + (img ? "image file" : "disk");
             dim.Text = isOld ? "only read, never changed" : img ? "a new file; nothing else on the volume changes" : "everything on it will be erased";
-            disk.Show(!img, live || !img, Accent(isOld));
-            image.Show(img, live || img, Accent(isOld));
-            PerformLayout();
+            (disk.Chosen, disk.IsEnabled) = (!img, live || !img);
+            (image.Chosen, image.IsEnabled) = (img, live || img);
         }
     }
 
-    private int BandWidth => Math.Max(420, page.Root.ClientSize.Width - 40);
-
     private void ShowAll()
     {
-        if (IsDisposed) return;
+        if (gone) return;
         ShowLists();
-        again.Enabled = step == "pick";
+        again.IsEnabled = step == "pick";
         ShowBand();
+        focusMe?.UpdateLayout();
         focusMe?.Focus();
         focusMe = null;
     }
@@ -400,34 +407,21 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
     private void ShowLists()
     {
         oldBar = null;
-        var at = -page.Root.AutoScrollPosition.Y;
-        page.Root.AutoScrollPosition = Point.Empty;
-        again.Location = new(page.Root.ClientSize.Width - again.Width - 18, 14);
         var live = step == "pick";
         // The arrow and its gap only when just the two chosen ones show.
-        var gap = live ? 14 : 76;
-        const int top = 80;
-        var width = (int)Math.Round((page.Root.ClientSize.Width - 36 - gap) / 2.0);
-        var bottom = top + 32;
+        gap.Width = new(live ? 14 : 76);
+        arrow.Show(!live);
+        arrowWords.Text = IsConvert ? "converts to" : "copies to";
         foreach (var isOld in new[] { true, false })
         {
-            var (head, list, x) = isOld ? (fromHead, fromList, 18) : (toHead, toList, 18 + width + gap);
-            (head.Location, head.Width) = (new(x, top), width);
+            var (head, list) = isOld ? (fromHead, fromList) : (toHead, toList);
             head.Say();
-            list.SuspendLayout();
-            Make.Clear(list.Controls);
-            var y = live && (isOld ? fromImage : toImage) ? ImageColumn(list, isOld, width) : DiskColumn(list, isOld, width, live);
-            (list.Location, list.Size) = (new(x, top + 32), new(width, Math.Max(1, y)));
-            list.ResumeLayout();
-            bottom = Math.Max(bottom, top + 32 + y);
+            list.Children.Clear();
+            if (live && (isOld ? fromImage : toImage)) ImageColumn(list, isOld); else DiskColumn(list, isOld, live);
         }
-        (arrow.Location, arrow.Size, arrow.Visible) = (new(18 + width + 4, top), new(gap - 8, Math.Max(80, bottom - top)), !live);
-        arrow.Invalidate();
-        band.Location = new(18, bottom + 6);
-        if (at > 0) page.Root.AutoScrollPosition = new(0, at);
     }
 
-    private int DiskColumn(Panel list, bool isOld, int width, bool live)
+    private void DiskColumn(StackPanel list, bool isOld, bool live)
     {
         // Folded on a disk that is not the one the sender meant: its card is greyed with that reason.
         var changed = folded && hand is { State: "changed" } ? hand.Asked : -1;
@@ -441,11 +435,11 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         var picks = isOld && live && !fromImage;
         var fold = picks && folded && hand is { Fold: true };
         var says = picks && hand is { Line.Length: > 0 } h && (fold || h.Bad && old is null);
-        return DiskList.Add(list, width, items, (d, why) => Card(mine is { } m && !live ? m : disks.First(x => x.Number == d.Number), isOld, why, width, live), empty: empty, fold: fold ? hand!.Asked : -1,
+        DiskList.Add(list, items, (d, why) => Card(mine is { } m && !live ? m : disks.First(x => x.Number == d.Number), isOld, why, live), empty: empty, fold: fold ? hand!.Asked : -1,
             unfold: () => { folded = false; ShowAll(); }, line: says ? hand!.Line : "", lineBad: says && hand!.Bad);
     }
 
-    private DiskCard Card(EffigiDisk d, bool isOld, string why, int width, bool live)
+    private DiskCard Card(EffigiDisk d, bool isOld, string why, bool live)
     {
         var chosen = (isOld ? old : to) is { } m && m.Number == d.Number && m.ImageFile == d.ImageFile;
         var off = why.Length > 0;
@@ -489,110 +483,88 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
         }
         if (!isOld && d.ImageFile.Length == 0 && windowsLines.TryGetValue(d.Number, out var w)) o.WindowsLine = w;
         (o.Lines, o.Warn, o.Danger) = (lines, warn, danger);
-        if (isOld && chosen) o.StripPaint = (c, g) => CopyStrip(c, g, d.Size, domain, copied, unread);
-        var card = new DiskCard(d.Shown, width, o);
+        if (isOld && chosen) o.StripPaint = (g, on) => CopyStrip(g, on, d.Size, domain, copied, unread);
+        var card = new DiskCard(d.Shown, o);
         if (isOld && chosen) oldBar = card.Strip;
         return card;
     }
 
     /// <summary>A column on Image file, while picking. From: the images found. To: the volumes, and under the chosen one the file.</summary>
-    private int ImageColumn(Panel list, bool isOld, int width)
+    private void ImageColumn(StackPanel list, bool isOld)
     {
-        var y = 0;
-        void Add(Control c, int x = 0)
-        {
-            c.Location = new(x, y);
-            list.Controls.Add(c);
-            y += c.Height + 8;
-        }
         void Off(IReadOnlyList<string> lines)
         {
-            if (lines.Count > 0) Add(Dim("Cannot be used:\r\n" + string.Join("\r\n", lines), width - 8, Point.Empty));
+            if (lines.Count > 0) list.Children.Add(Dim("Cannot be used:\r\n" + string.Join("\r\n", lines)).At(4, 2, 4, 8));
         }
         if (isOld)
         {
             foreach (var i in images.Where(i => i.Why.Length == 0))
-                Add(SmallCard(BadgeOf(i.Format), i.Name, $"{i.Volume.Name}, {(i.DiskSize > 0 ? "a disk of " + Words.Size(i.DiskSize) : "which does not say how big its disk is")}, the file takes {Words.Size(i.FileSize)}", true, i.Path.Equals(old?.ImageFile, StringComparison.OrdinalIgnoreCase), width, () => PickImage(i.Path)));
+                list.Children.Add(new DiskCard(BadgeOf(i.Format), i.Name, $"{i.Volume.Name}, {(i.DiskSize > 0 ? "a disk of " + Words.Size(i.DiskSize) : "which does not say how big its disk is")}, the file takes {Words.Size(i.FileSize)}", Accent(true), i.Path.Equals(old?.ImageFile, StringComparison.OrdinalIgnoreCase), () => PickImage(i.Path)));
             if (old is { ImageFile.Length: > 0 } o && !images.Any(i => i.Path.Equals(o.ImageFile, StringComparison.OrdinalIgnoreCase)))
-                Add(SmallCard(BadgeOf(o.ImageFormat), Path.GetFileNameWithoutExtension(o.ImageFile), $"In {Path.GetDirectoryName(o.ImageFile)}, a disk of {Words.Size(o.Size)}", true, true, width, () => PickImage(o.ImageFile)));
-            if (images.Count == 0 && old is null) Add(Dim($"No image found in \\{EffigiImages.Dir}\\ on any volume. Press Other file to pick one somewhere else.", width, Point.Empty));
-            var other = Button("Other file ...", "folder");
-            other.Click += (_, _) => PickOtherImage();
-            Add(other);
-            var folder = Button("Clonezilla folder ...", "folder");
-            folder.Enabled = EffigiImages.Missing("clonezilla").Length == 0;
-            folder.Click += (_, _) => PickImageFolder();
-            Add(folder);
-            if (!folder.Enabled) Add(Dim(EffigiImages.Missing("clonezilla"), width - 8, Point.Empty), 4);
+                list.Children.Add(new DiskCard(BadgeOf(o.ImageFormat), Path.GetFileNameWithoutExtension(o.ImageFile), $"In {Path.GetDirectoryName(o.ImageFile)}, a disk of {Words.Size(o.Size)}", Accent(true), true, () => PickImage(o.ImageFile)));
+            if (images.Count == 0 && old is null) list.Children.Add(Dim($"No image found in \\{EffigiImages.Dir}\\ on any volume. Press Other file to pick one somewhere else.").At(4, 2, 4, 6));
+            var folder = Make.Button("Clonezilla folder ...", "folder", PickImageFolder, on: EffigiImages.Missing("clonezilla").Length == 0);
+            list.Children.Add(Make.Flow(Make.Button("Other file ...", "folder", PickOtherImage), folder));
+            if (!folder.IsEnabled) list.Children.Add(Dim(EffigiImages.Missing("clonezilla")).At(4, 2, 4, 8));
             Off(images.Where(i => i.Why.Length > 0).Select(i => $"{i.Name}: {i.Why}").ToList());
-            return y;
+            return;
         }
         var off = new List<string>();
         foreach (var v in volumes)
         {
             var (why, chosen) = (VolumeWhy(v), toVol?.Letter == v.Letter);
             if (why.Length > 0 && !chosen) { off.Add($"{v.Name}: {why}"); continue; }
-            Add(SmallCard(v.FileSystem, v.Name, $"{Words.Size(v.Free)} free of {Words.Size(v.Size)}" + (v.IsStick ? ", on the IanitorPE stick" : "") + (why.Length > 0 ? "\r\n" + why : ""), false, chosen, width, () => PickVolume(v)));
-            if (chosen) y = FileBox(list, y, width, v);
+            list.Children.Add(new DiskCard(v.FileSystem, v.Name, $"{Words.Size(v.Free)} free of {Words.Size(v.Size)}" + (v.IsStick ? ", on the IanitorPE stick" : "") + (why.Length > 0 ? "\r\n" + why : ""), Accent(false), chosen, () => PickVolume(v)));
+            if (chosen) FileBox(list, v);
         }
-        if (volumes.Count == 0) Add(Dim("No volume with a drive letter was found. Plug in a disk with room for the image, then press Look again.", width, Point.Empty));
+        if (volumes.Count == 0) list.Children.Add(Dim("No volume with a drive letter was found. Plug in a disk with room for the image, then press Look again.").At(4, 2, 4, 6));
         Off(off);
-        return y;
     }
 
     /// <summary>The file's path, its kind, and the room it takes.</summary>
-    private int FileBox(Panel list, int y, int width, EffigiVolume v)
+    private void FileBox(StackPanel list, EffigiVolume v)
     {
-        Control Put(Control c)
-        {
-            list.Controls.Add(c);
-            return c;
-        }
-        y = Put(Dim("Image file (you can change the folder and the name):", width, new(4, y))).Bottom + 3;
-        var box = new TextBox { Width = width - 8, Location = new(4, y), BackColor = Theme.SlateDark, ForeColor = Theme.Text, Font = Theme.Ui, BorderStyle = BorderStyle.FixedSingle, Text = toPath };
-        box.TextChanged += (_, _) => { if (box.Focused) SetPath(box.Text); };
-        box.Leave += (_, _) =>
+        void Put(UIElement c) => list.Children.Add(c);
+        Put(Dim("Image file (you can change the folder and the name):").At(4, 0, 0, 3));
+        var box = new TextBox { Margin = new(4, 0, 4, 6), Text = toPath };
+        box.TextChanged += (_, _) => { if (box.IsKeyboardFocused) SetPath(box.Text); };
+        box.LostFocus += (_, _) =>
         {
             if (EffigiImages.VolumeOf(toPath, volumes) is not { } now || now.Letter == toVol?.Letter) return;
             toVol = now;
-            BeginInvoke(ShowAll);
+            Dispatcher.BeginInvoke(ShowAll);
         };
-        y = Put(box).Bottom + 6;
-        var (x, shown) = (4, EffigiImages.Made.AsEnumerable());
+        Put(box);
+        var shown = EffigiImages.Made.AsEnumerable();
         static string Needs(string f) => EffigiImages.Needs(f switch { "azure" => "vhd", "esxi" => "vmdk", _ => f });
         if (IsConvert) shown = shown.SelectMany(f => f switch { "vhd" => new[] { f, "azure" }, "vmdk" => [f, "esxi"], _ => [f] });
         var formats = shown.ToList();
+        var kinds = new WrapPanel { Margin = new(4, 0, 0, 4) };
         foreach (var f in formats)
         {
-            var b = new Choice(f switch { "azure" => "VHD fixed for Azure: not tried on Azure", "esxi" => "vmdk for ESXi (streamOptimized): not tried on ESXi", "hdd" => "Parallels .hdd: not tried in Parallels", _ => EffigiImages.Text(f) }, 28);
-            if (x + b.Width > width && x > 4) (x, y) = (4, y + 34);
-            b.Location = new(x, y);
-            x += b.Width + 6;
-            b.Show(toSpecial.Length > 0 ? toSpecial == f : toFormat == f, Needs(f).Length == 0, Teal);
+            var b = Choice(f switch { "azure" => "VHD fixed for Azure: not tried on Azure", "esxi" => "vmdk for ESXi (streamOptimized): not tried on ESXi", "hdd" => "Parallels .hdd: not tried in Parallels", _ => EffigiImages.Text(f) });
+            (b.Hot, b.IsEnabled) = (toSpecial.Length > 0 ? toSpecial == f : toFormat == f, Needs(f).Length == 0);
             b.Click += (_, _) => SetFormat(f);
-            list.Controls.Add(b);
+            kinds.Children.Add(b);
         }
-        y += 34;
+        Put(kinds);
         if (formats.Select(Needs).Where(n => n.Length > 0).Distinct().ToList() is { Count: > 0 } needs)
-            y = Put(Dim($"Effigi cannot make the grey ones yet: {(needs.Count == 1 ? "that needs a program that is" : "those need programs that are")} not here ({string.Join(", ", needs)}).", width - 8, new(4, y))).Bottom + 6;
+            Put(Dim($"Effigi cannot make the grey ones yet: {(needs.Count == 1 ? "that needs a program that is" : "those need programs that are")} not here ({string.Join(", ", needs)}).").At(4, 0, 4, 6));
         void Choose(string label, IEnumerable<(string Value, string Text)> all, string now, Action<string> set)
         {
-            x = Math.Max(118, Put(Dim(label, width, new(4, y + 5))).Right + 6);
+            var choices = new WrapPanel();
             foreach (var (value, text) in all)
             {
-                var b = new Choice(text, 28);
-                if (x + b.Width > width && x > 118) (x, y) = (118, y + 34);
-                b.Location = new(x, y);
-                x += b.Width + 6;
-                b.Show(value == now, true, Teal);
+                var b = Choice(text);
+                b.Hot = value == now;
                 b.Click += (_, _) =>
                 {
                     set(value);
                     ShowAll();
                 };
-                list.Controls.Add(b);
+                choices.Children.Add(b);
             }
-            y += 34;
+            Put(new DockPanel { Margin = new(4, 0, 0, 4), Children = { new Border { Width = 130, Child = Dim(label).At(0, 5, 0, 0) }, choices } });
         }
         if (toFormat is "zst" or "lz4" or "clonezilla") Choose("Compression:", [("fast", "Fast"), ("normal", "Normal"), ("best", "Smallest (slow)")], level, l => level = l);
         if (EffigiEwf.Is(toFormat) || toFormat == "aff4")
@@ -601,19 +573,14 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             if (EffigiEwf.Is(toFormat)) Choose("Parts of at most:", EffigiEvidence.Sizes.Select(s => (s.Name, s.Name)), ewf.Part, p => ewf = ewf with { Part = p });
         }
         if (toFormat == "ex01")
-        {
-            var warn = Dim("Ex01 is experimental: the program that writes it (libewf) calls its Ex01 writing work in progress. Use E01 unless Ex01 is asked for.", width - 8, new(4, y));
-            warn.ForeColor = Theme.Warn;
-            y = Put(warn).Bottom + 6;
-        }
+            Put(Make.Label("Ex01 is experimental: the program that writes it (libewf) calls its Ex01 writing work in progress. Use E01 unless Ex01 is asked for.", colour: Theme.Warn).At(4, 0, 4, 6));
         var made = toFormat is "clonezilla" or "e01" or "ex01" or "aff4" or "lz4" ? EffigiTools.Word(toFormat) : $".{toFormat} file";
         var directVhdx = old is not null && EffigiImages.DirectVhdx(old, toFormat);
         var raw = old is null ? 0 : EffigiImages.Need(old, null, "img", v.FileSystem, EveryByte).Bytes;
         var need = $"Needs {(EffigiImages.Own.Contains(toFormat) || directVhdx ? "about" : "up to")} {Words.Size(Need(v))} on {v.Name} ({Words.Size(v.Free)} free)";
-        y = Put(Dim(old is null ? "Pick the From disk first: the room the image needs is then shown here."
+        Put(Dim(old is null ? "Pick the From disk first: the room the image needs is then shown here."
             : !EffigiImages.Own.Contains(toFormat) && !directVhdx ? need + (IsConvert ? $": the {made} itself. It usually takes less." : $": the raw working copy ({Words.Size(raw)}) and the {made} made from it. The working copy is deleted once the {made} is checked.")
-            : IsConvert ? need + "." : need + ". The copy checks it again once it has read what is used.", width - 8, new(4, y))).Bottom;
-        return y + 8;
+            : IsConvert ? need + "." : need + ". The copy checks it again once it has read what is used.").At(4, 0, 0, 10));
     }
 
     // ---------------------------------------------------------------- the copy
@@ -677,12 +644,12 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
     private void Look()
     {
         if (job is not { } j) return;
-        var gone = worker is { IsAlive: false };
+        var ended = worker is { IsAlive: false };
         var now = StatusOf(j);
         if (now.Phase != status?.Phase || now.Progress != status.Progress) lastWord = DateTime.Now;
         status = now;
-        ReadMap(j, gone);
-        if (!gone) { tick++; SayLive(); return; }
+        ReadMap(j, ended);
+        if (!ended) { SayLive(); return; }
         timer.Stop();
         step = j.State is "done" or "failed" or "stopped" or "quiet" ? j.State : "failed";
         (job, worker, note) = (null, null, "");
@@ -697,31 +664,26 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
     {
         if (j.Plan is not { } p || j.Map is not { } m || !now && (DateTime.Now - mapRead).TotalSeconds < 1) return;
         (mapRead, domain, copied, unread) = (DateTime.Now, p.Domain, m.Runs("+"), m.Runs("-/*"));
-        oldBar?.Invalidate();
+        oldBar?.InvalidateVisual();
     }
 
-    protected override void OnFormClosing(FormClosingEventArgs e)
+    protected override bool MayClose(bool windowsEnds)
     {
         countTimer.Stop();
-        if (worker is { IsAlive: true } w)
+        if (worker is not { IsAlive: true } w) return true;
+        if (windowsEnds)
         {
-            if (e.CloseReason == CloseReason.WindowsShutDown)
-            {
-                stop?.Cancel();
-                w.Join(TimeSpan.FromSeconds(15));
-            }
-            else
-            {
-                e.Cancel = true;
-                if (!closeAsked && MessageBox.Show(this, IsConvert ? "A convert is running. Stop it and close the window?\r\n\r\nThe half file is deleted. The source file is not changed."
-                    : "A copy is running. Stop it and close the window?\r\n\r\nWhat is already copied is kept, but the copy cannot be used yet. To go on, open Effigi again and choose the same From and To.", "Effigi", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
-                {
-                    closeAsked = true;
-                    StopJob();
-                }
-            }
+            stop?.Cancel();
+            w.Join(TimeSpan.FromSeconds(15));
+            return true;
         }
-        base.OnFormClosing(e);
+        if (!closeAsked && MessageBox.Show(this, IsConvert ? "A convert is running. Stop it and close the window?\r\n\r\nThe half file is deleted. The source file is not changed."
+            : "A copy is running. Stop it and close the window?\r\n\r\nWhat is already copied is kept, but the copy cannot be used yet. To go on, open Effigi again and choose the same From and To.", "Effigi", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+        {
+            closeAsked = true;
+            StopJob();
+        }
+        return false;
     }
 
     // ---------------------------------------------------------------- back to the tool that sent the disk here
@@ -763,7 +725,7 @@ internal sealed partial class EffigiForm : ToolForm, IPictures
             }
             // Never a second one beside it, on the failing original.
             var on = old is { ImageFile: "" } o ? " on disk " + o.Number : "";
-            if (MessageBox.Show(this, $"{name} is still open{on}. Close it and open it on the copy{(disk >= 0 ? $" (disk {disk})" : "")}?", "Effigi", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            if (MessageBox.Show(this, $"{name} is still open{on}. Close it and open it on the copy{(disk >= 0 ? $" (disk {disk})" : "")}?", "Effigi", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             {
                 SetForegroundWindow(open.MainWindowHandle);
                 Say($"{name} is still open on the original disk. Choose disk {disk}, the copy, there, or close it and press the button again.", true);
