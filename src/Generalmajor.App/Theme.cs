@@ -57,20 +57,19 @@ internal static class Theme
     // Slate, SlateDark, SlateRise, SlateSel, Line, LineSoft, Amber, AmberDim, Gold, WhiteWarm, Text, TextDim, TextFaint, TextOff, Good, Info, Warn, Bad, other data
     private static readonly Dictionary<RodaTheme, Palette> palettes = new()
     {
-        [RodaTheme.Dark] = new([0x171C27, 0x121722, 0x1E2535, 0x2A3344, 0x313B4F, 0x4A566E, 0xE8A33D, 0xB8812F, 0xF6C76A, 0xFFF6E2, 0xE6E9EF, 0x8A93A3, 0x5A6678, 0xA5ACBA, 0x7FB98A, 0x6AB0C4, 0xE8A33D, 0xD9776B, 0xA098C8],
+        [RodaTheme.Dark] = new([0x171C27, 0x12171F, 0x1E2535, 0x2A3344, 0x313B4F, 0x4A566E, 0xE8A33D, 0xB8812F, 0xF6C76A, 0xFFF6E2, 0xE6E9EF, 0xABB5C5, 0x5A6678, 0xA5ACBA, 0x7FB98A, 0x6AB0C4, 0xE8A33D, 0xD9776B, 0xA098C8],
             [0xFF36415C, 0xFF29334C, 0xFF1F2739], [0xFF1B2232, 0xFF252E42, 0xFF2E3850]),
         [RodaTheme.Light] = new([0xFFFFFF, 0xEEF0F5, 0xF5F6FA, 0xECDFBD, 0xD9DDE7, 0xB9BFCC, 0x8A6410, 0x6F500C, 0x7A580E, 0x12161F, 0x1D2330, 0x636B7D, 0x9AA1B0, 0x9AA1B0, 0x2E7D46, 0x1F6E86, 0x8A6410, 0xB3382C, 0x6A5F9E],
             [0xFFFFFFFF, 0xFFF7F1E3, 0xFFE9DFC6], [0xFFDDCDA4, 0xFFE8DAB5, 0xFFF1E6C9]),
         [RodaTheme.Glass] = new([0x1C212C, 0x14171F, 0x262C3A, 0x303848, 0x4A5468, 0x5E6A80, 0xD4A94F, 0xA8863E, 0xE8C878, 0xF4F6FA, 0xF4F6FA, 0xB8C0D0, 0x8A94A8, 0xA5ACBA, 0x7FB98A, 0x6AB0C4, 0xE8A33D, 0xD9776B, 0xA098C8],
             [0x4DFFFFFF, 0x33FFFFFF, 0x1AFFFFFF], [0x26000000, 0x1AFFFFFF, 0x40FFFFFF]),
-        [RodaTheme.MetalLight] = new([0xF0F1F3, 0xD9DCE1, 0xE9EBEE, 0xC9D3DF, 0x8E949C, 0x787F88, 0x3C5F86, 0x2E4A6A, 0x34527A, 0x1D2330, 0x1D2330, 0x5A616C, 0x8E949C, 0x8E949C, 0x26703D, 0x1F6E86, 0x7A570C, 0xA83226, 0x6A5F9E],
+        [RodaTheme.MetalLight] = new([0xF0F1F3, 0xD9DCE1, 0xE9EBEE, 0xC9D3DF, 0x8E949C, 0x787F88, 0x3C5F86, 0x2E4A6A, 0x34527A, 0x1D2330, 0x1D2330, 0x4A505B, 0x8E949C, 0x8E949C, 0x26703D, 0x1F6E86, 0x7A570C, 0xA83226, 0x6A5F9E],
             [0xFFFFFFFF, 0xFFF0F1F3, 0xFFCDD1D7], [0xFF9FAFC2, 0xFFB2C0D0, 0xFFC6D1DD], [0xFFF2F3F5, 0xFFD3D6DB]),
         [RodaTheme.MetalDark] = new([0x2C3036, 0x24282D, 0x3A3F46, 0x4A5058, 0x5D636C, 0x747B85, 0x8FB4DE, 0x6E93BC, 0xB5CFEB, 0xE8EAEE, 0xE8EAEE, 0xA9AFB8, 0x7A828D, 0xA5ACBA, 0x7FB98A, 0x6AB0C4, 0xE8A33D, 0xE58B7F, 0xA098C8],
             [0xFF646B75, 0xFF4E545D, 0xFF383D44], [0xFF2C3846, 0xFF3A4859, 0xFF475870], [0xFF474D55, 0xFF363B42]),
     };
 
-    private static readonly string settings = Environment.GetEnvironmentVariable("GENERALMAJOR_RODA_SETTINGS") is { Length: > 0 } test ? test
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roda", "settings.json");
+    private static readonly string settings = Environment.GetEnvironmentVariable("GENERALMAJOR_RODA_SETTINGS") is { Length: > 0 } test ? test : RodaSettings.SettingsFile;
 
     private static DateTime readAt;
 
@@ -124,12 +123,11 @@ internal static class Theme
         to["RodaBarRise"] = P.Rise;
         to["MenuHeaderButtonRaised"] = P.Raised;
         to["MenuHeaderButtonSunken"] = P.Sunken;
-        to["TextFace"] = RodaFonts.Text;
         to["SettingsTextBoxBackground"] = IsLight ? Brushes.White : SlateDark;
         to["RodaBarHoverLine"] = LineSoft;
         to["RodaBarPanel"] = Slate;
         to["RodaListChosen"] = SlateSel;
-        to["PopupBack"] = SlateRise;
+        to["RodaListHover"] = to["SettingsContentBackground"] = SlateRise;
     }
 
     private static RodaTheme Named(string? saved) => saved?.Trim().ToLowerInvariant() switch
