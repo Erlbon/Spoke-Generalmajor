@@ -1,17 +1,19 @@
+using System.IO;
 using Generalmajor.Engine;
 
 namespace Generalmajor.App;
 
 // The sample states of the original's own pictures. Nothing is run.
-internal sealed partial class EffigiForm
+internal sealed partial class EffigiWindow
 {
     async Task IPictures.Prepare(Launch launch)
     {
         Sample(launch);
         if (!launch.Has("--foot")) return;
         // The lower half of a page that is taller than the window.
+        Settle();
+        page.Root.ScrollToEnd();
         await Task.Delay(100);
-        page.Root.AutoScrollPosition = new(0, 9999);
     }
 
     private void Sample(Launch launch)

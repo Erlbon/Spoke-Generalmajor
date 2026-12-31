@@ -45,6 +45,7 @@ TestDisk-I's changes to an image file that the user opened.
 ## Build
 
 ```powershell
+git submodule update --init
 dotnet build Spoke-Generalmajor.slnx -c Release
 dotnet test Spoke-Generalmajor.slnx -c Release
 dotnet publish src\Generalmajor.App\Generalmajor.App.csproj -c Release -o publish
@@ -98,4 +99,5 @@ To make a release:
 
 ## The window's look
 
-The look is Ianitor's, measure for measure, and is kept as it is there. The colours follow the theme picked in Roda.
+WPF windows with Roda's look: buttons, borders, scroll bar and typefaces come from the submodule `Roda-Look`. What the pages
+say and ask is Ianitor's. The colours follow the theme picked in Roda; without Roda they follow Windows' light or dark.

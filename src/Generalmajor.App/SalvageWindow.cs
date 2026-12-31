@@ -1,12 +1,18 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using Generalmajor.Engine;
 
 namespace Generalmajor.App;
 
 /// <summary>Salvage: gets the files back from a disk that was formatted by mistake. One page, steps from top to bottom.</summary>
-internal sealed class SalvageForm : ToolForm, IPictures
+internal sealed class SalvageWindow : ToolWindow, IPictures
 {
     private enum Step { Idle, Scanning, Restoring, PhotoRec }
 
@@ -18,23 +24,19 @@ internal sealed class SalvageForm : ToolForm, IPictures
     private readonly SalvageTools tools;
     private readonly string work, stick;
     private readonly ScrollPage page;
-    private readonly FlowLayoutPanel list = ScrollPage.CardList(120);
-    private readonly TreeView view = new()
-    {
-        CheckBoxes = true, BackColor = Theme.SlateDark, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, Font = Theme.Ui, ItemHeight = 22, HideSelection = false, Margin = new(0, 4, 0, 4), LineColor = Theme.LineSoft, Height = 330,
-        DrawMode = TreeViewDrawMode.OwnerDrawText,
-    };
-    private readonly TextBox findBox = new() { Width = 170, BackColor = Theme.SlateDark, ForeColor = Theme.Text, Margin = new(8, 8, 4, 4) };
-    private readonly Label findNote = Make.Label("", dim: true);
-    private readonly System.Windows.Forms.Timer timer = new() { Interval = 500 };
+    private readonly StackPanel list = new();
+    private readonly TreeView view = new() { Height = 330, Margin = new(0, 6, 0, 6) };
+    private readonly TextBox findBox = Make.Input("", 170).At(8, 4, 10, 4);
+    private readonly TextBlock findNote = Make.Label("", dim: true);
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
     private readonly List<SalvagePatient> files = [];
     private readonly Dictionary<string, SalvageProbe> probes = [];
     private IReadOnlyList<SalvagePatient> patients = [];
     private SalvagePatient? cur;
     private HandOff hand = new(-1, "none");
-    private bool looked, folded, muted, probing;
-    private int lastWidth, ticks;
+    private bool looked, folded, probing, gone;
+    private int ticks;
 
     // The chosen disk
     private Step step;
@@ -54,12 +56,12 @@ internal sealed class SalvageForm : ToolForm, IPictures
     private int findAt = -1;
 
     // What is drawn now
-    private RoundButton? restoreButton;
-    private SalvageRow? tickLine, progress;
-    private SalvageBar? bar;
+    private LookButton? restoreButton;
+    private Row? tickLine, progress;
+    private Bar? bar;
     private int badDrawn;
 
-    public SalvageForm(Launch launch) : base(Name_, 820, 760, "unformat")
+    public SalvageWindow(Launch launch) : base(Name_, 820, 760, "unformat")
     {
         (this.launch, storage) = (launch, launch.Storage);
         string Test(string name) => storage.IsTest ? launch.Value(name) : "";
@@ -68,70 +70,38 @@ internal sealed class SalvageForm : ToolForm, IPictures
         stick = storage.IsTest ? "" : Stick.Letters().FirstOrDefault() ?? "";
 
         page = new(this);
-        var header = Make.Header(Name_);
-        header.Location = new(18, 12);
-        var sub = Make.Label("Get the files back from a disk that was formatted by mistake. The disk is only read, never written.", dim: true);
-        sub.Location = new(20, 46);
-        var again = MakeButton("Look again", "refresh", () => { if (step == Step.Idle) { Look(); Draw(); } });
-        again.Location = new(20, 74);
-        var image = MakeButton("Scan an image file...", "image", PickImage);
-        image.Location = new(again.Right + 4, 74);
-        page.Root.Controls.AddRange(header, sub, again, image, list);
+        page.Add(Make.Header(Name_));
+        page.Add(Make.Label("Get the files back from a disk that was formatted by mistake. The disk is only read, never written.", dim: true).At(2, 4, 0, 6));
+        page.Add(Make.Flow(Make.Button("Look again", "refresh", () => { if (step == Step.Idle) { Look(); Draw(); } }), Make.Button("Scan an image file...", "image", PickImage)).At(0, 0, 0, 8));
+        page.Add(list);
         page.AddFoot("Engine: RecuperaBit by Andrea Lazzarotto (GPL-3; its source is beside it in tools\\recuperabit). PhotoRec by Christophe Grenier (GPL). The window and worker are Ianitor's own.");
-        page.Foot.Resize += (_, _) => FitFoot();
-        FitFoot();
 
-        view.DrawNode += DrawNode;
-        view.BeforeExpand += (_, e) =>
+        ScrollViewer.SetHorizontalScrollBarVisibility(view, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetHorizontalScrollBarVisibility(view, ScrollBarVisibility.Disabled);
+        view.AddHandler(TreeViewItem.ExpandedEvent, new RoutedEventHandler((_, e) => { if (e.OriginalSource is SalvageItem { Items: [string] } t) AddKids(t.Items, t.Node); }));
+        view.PreviewKeyDown += (_, e) =>
         {
-            if (e.Node is not { Tag: SalvageNode n, Nodes: [{ Tag: null }] }) return;
-            muted = true;
-            view.BeginUpdate();
-            e.Node.Nodes.Clear();
-            AddKids(e.Node.Nodes, n);
-            view.EndUpdate();
-            muted = false;
-        };
-        view.AfterCheck += (_, e) =>
-        {
-            if (muted || e.Node is not { Tag: SalvageNode n }) return;
-            tree!.Tick(n, e.Node.Checked);
-            TicksChanged();
+            if (e.Key != Key.Space || view.SelectedItem is not SalvageItem t) return;
+            e.Handled = true;
+            Ticked(t.Node, !tree!.Checked(t.Node));
         };
         findBox.KeyDown += (_, e) =>
         {
-            if (e.KeyCode != Keys.Return) return;
-            e.SuppressKeyPress = true;
+            if (e.Key != Key.Return) return;
+            e.Handled = true;
             Find();
         };
         findBox.TextChanged += (_, _) => findAt = -1;
         timer.Tick += (_, _) => Tick();
-        Resize += (_, _) =>
+        Closed += (_, _) =>
         {
-            var w = page.Root.ClientSize.Width;
-            if (Math.Abs(w - lastWidth) <= 8) return;
-            lastWidth = w;
-            Draw();
-        };
-        FormClosing += Closing_;
-        FormClosed += (_, _) =>
-        {
-            timer.Dispose();
+            gone = true;
+            timer.Stop();
             // The worker may still be saving: its note goes with it.
             if (job is not { Running: true }) ClearNotes();
         };
         Look();
         Draw();
-    }
-
-    private void FitFoot()
-    {
-        var (foot, credit) = (page.Foot, page.Foot.Controls[0]);
-        var w = Math.Max(240, foot.ClientSize.Width - 180);
-        credit.MaximumSize = new(w, 0);
-        var h = Math.Max(52, Make.HeightAt(credit, w) + 20);
-        if (foot.Height != h) foot.Height = h;
-        credit.Location = new(22, (foot.ClientSize.Height - credit.Height) / 2);
     }
 
     private bool Busy => step != Step.Idle;
@@ -165,10 +135,10 @@ internal sealed class SalvageForm : ToolForm, IPictures
         cur = null;
         probes.Clear();
         var bad = "";
-        Cursor.Current = Cursors.WaitCursor;
+        Mouse.OverrideCursor = OffScreen ? null : Cursors.Wait;
         try { patients = [.. SalvagePatient.Read(storage, Pc.IsPe), .. files]; }
         catch (Exception e) when (e is IOException or System.Text.Json.JsonException or System.Management.ManagementException) { (patients, bad) = ([.. files], "Could not list the disks: " + e.Message); }
-        finally { Cursor.Current = Cursors.Default; }
+        finally { Mouse.OverrideCursor = null; }
         if (first && launch.Disk >= 0)
         {
             // A disk that is refused, or is another one now, is never chosen.
@@ -194,7 +164,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
         (status, sample, found, tree, restored, carved) = (null, null, null, null, null, null);
         (anyHealth, anyFileSystem, treeBroken, target, targetWhy, findAt) = (false, false, false, "", "", -1);
         Say("");
-        view.Nodes.Clear();
+        view.Items.Clear();
         ReadProbe();
     }
 
@@ -206,7 +176,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
         if (OffScreen || !tools.Engine) return;
         probing = true;
         var said = await Task.Run(() => SalvageJob.Probe(tools, p, work));
-        if (IsDisposed) return;
+        if (gone) return;
         probing = false;
         probes[p.Id] = said;
         if (cur?.Id == p.Id) Draw(); else ReadProbe();
@@ -223,10 +193,9 @@ internal sealed class SalvageForm : ToolForm, IPictures
     private void PickImage()
     {
         if (Busy) return;
-        using var d = new OpenFileDialog { Filter = "Disk images (*.img;*.dd;*.raw;*.bin;*.vhd;*.001)|*.img;*.dd;*.raw;*.bin;*.vhd;*.001|All files (*.*)|*.*", Title = "An image (a sector-by-sector copy) of the formatted disk" };
-        if (d.ShowDialog(this) != DialogResult.OK) return;
-        if (d.FileName.EndsWith(".vhdx", StringComparison.OrdinalIgnoreCase)) { SayNow("A .vhdx is not a plain image. Convert it to an .img file in Effigi first, and scan that file here.", true); return; }
-        var p = SalvagePatient.OfFile(d.FileName, 100 + files.Count);
+        if (Ask.Open(this, "An image (a sector-by-sector copy) of the formatted disk", "Disk images (*.img;*.dd;*.raw;*.bin;*.vhd;*.001)|*.img;*.dd;*.raw;*.bin;*.vhd;*.001|All files (*.*)|*.*") is not { } file) return;
+        if (file.EndsWith(".vhdx", StringComparison.OrdinalIgnoreCase)) { SayNow("A .vhdx is not a plain image. Convert it to an .img file in Effigi first, and scan that file here.", true); return; }
+        var p = SalvagePatient.OfFile(file, 100 + files.Count);
         if (files.FirstOrDefault(f => f.Source.Equals(p.Source, StringComparison.OrdinalIgnoreCase)) is { } had) files[files.IndexOf(had)] = p = p with { Disk = p.Disk with { Number = had.Disk.Number } };
         else files.Add(p);
         (cur, folded) = (p, true);
@@ -247,62 +216,34 @@ internal sealed class SalvageForm : ToolForm, IPictures
 
     // ---------------------------------------------------------------- the page
 
-    private int CardWidth => Math.Max(420, page.Root.ClientSize.Width - 40);
-
-    private static RoundButton MakeButton(string text, string icon, Action click, Color? iconColour = null, bool on = true, int height = 32, bool bold = false)
-    {
-        var b = new RoundButton(text, TextRenderer.MeasureText(text, Theme.Ui).Width + 52, height)
-        {
-            Image = SalvageIcons.Get(icon, iconColour), ImageAlign = ContentAlignment.MiddleLeft, TextImageRelation = TextImageRelation.ImageBeforeText, Padding = new(6, 0, 6, 0), Margin = new(0, 4, 8, 4), Enabled = on, Font = bold ? Theme.UiBold : Theme.Ui,
-        };
-        // After the click: the page may be built again.
-        b.Click += (_, _) => b.FindForm()?.BeginInvoke(click);
-        return b;
-    }
-
-    private FlowLayoutPanel ButtonRow(params Control[] buttons)
-    {
-        var f = new FlowLayoutPanel { WrapContents = true, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Theme.SlateRise, Margin = new(0, 2, 0, 2), MaximumSize = new(CardWidth - 28, 0) };
-        f.Controls.AddRange(buttons);
-        return f;
-    }
-
     /// <summary>The whole page, as it is now.</summary>
     private void Draw()
     {
-        var at = -page.Root.AutoScrollPosition.Y;
-        list.SuspendLayout();
-        foreach (var kept in new Control[] { view, findBox, findNote }) kept.Parent?.Controls.Remove(kept);
-        Make.Clear(list.Controls);
+        foreach (var kept in new FrameworkElement[] { view, findBox, findNote }) (kept.Parent as Panel)?.Children.Remove(kept);
+        list.Children.Clear();
         (restoreButton, tickLine, progress, bar) = (null, null, null, null);
-        if (note.Length > 0) list.Controls.Add(new SalvageRow(noteBad ? "warn" : "info", note, CardWidth, noteBad ? Theme.Bad : Theme.Text) { BackColor = Theme.Slate, Margin = new(0, 0, 0, 8) });
-        list.Controls.Add(Disks());
-        if (cur is { Why: "" } p) list.Controls.AddRange(ScanCard(p), FoundCard(), RestoreCard(), PhotoRecCard());
-        else if (cur is null && note.Length == 0 && hand.Line.Length == 0) list.Controls.Add(new SalvageRow("info", "Choose the disk that was formatted.", CardWidth, Theme.TextDim) { BackColor = Theme.Slate });
-        list.ResumeLayout();
-        page.Root.AutoScrollPosition = new(0, at);
+        if (note.Length > 0) list.Children.Add(new Row(noteBad ? "warn" : "info", note, noteBad ? Theme.Bad : Theme.Text) { Margin = new(0, 0, 0, 8) });
+        AddDisks();
+        if (cur is { Why: "" } p) foreach (var c in new[] { ScanCard(p), FoundCard(), RestoreCard(), PhotoRecCard() }) list.Children.Add(c);
+        else if (cur is null && note.Length == 0 && hand.Line.Length == 0) list.Children.Add(new Row("info", "Choose the disk that was formatted.", Theme.TextDim));
     }
 
-    private Panel Disks()
+    private void AddDisks()
     {
-        var w = CardWidth;
-        var sec = new Panel { BackColor = Theme.Slate, Margin = new(0, 0, 0, 10) };
-        sec.Controls.Add(new SalvageRow("disk", "1  The formatted disk", 400, Theme.WhiteWarm, Theme.Amber, bold: true) { BackColor = Theme.Slate });
+        list.Children.Add(new Row("drive", "1  The formatted disk", Theme.WhiteWarm, Theme.Amber, bold: true) { Margin = new(0, 0, 0, 6) });
         // Folded on a disk that is not the one the sender meant: greyed, with that reason.
         var items = patients.Select(p => (p.Disk, folded && hand.State == "changed" && p.Disk.Number == hand.Asked ? hand.Why : p.Why)).ToList();
         var fold = !folded ? -1 : cur?.Disk.Number ?? (hand.Fold ? hand.Asked : -1);
         var says = hand.Line.Length > 0 && (cur is null ? fold >= 0 || hand.Bad : cur.Disk.Number == hand.Asked && fold >= 0);
-        var y = DiskList.Add(sec, w, items, (d, why) => PatientCard(Numbered(d.Number)!, why, w), 30,
+        DiskList.Add(list, items, (d, why) => PatientCard(Numbered(d.Number)!, why),
             items.Count > 0 ? "No disk can be the formatted disk here." : "No disk found. Connect the disk that was formatted, wait a few seconds, then press \"Look again\". Or scan an image file of it.",
             fold, () => { folded = false; Draw(); }, says ? hand.Line : "", hand.Bad);
-        sec.Size = new(w, y);
-        return sec;
     }
 
-    private DiskCard PatientCard(SalvagePatient p, string why, int width)
+    private DiskCard PatientCard(SalvagePatient p, string why)
     {
         var chosen = cur?.Disk.Number == p.Disk.Number;
-        var (lines, warn, danger, buttons) = (new List<string>(), new List<string>(), new List<string>(), new List<Control>());
+        var (lines, warn, danger, buttons) = (new List<string>(), new List<string>(), new List<string>(), new List<LookButton>());
         if (p.IsFile) lines.Add("In " + Path.GetDirectoryName(p.Source));
         if (why.Length == 0)
         {
@@ -310,21 +251,20 @@ internal sealed class SalvageForm : ToolForm, IPictures
             if (!p.IsFile && InUse.Notes(p.Disk).Any(n => n.Pid != job?.Pid)) { var (text, wipe) = InUse.Reading(p.Disk, "recover"); (wipe ? danger : warn).Add(text); }
             if (chosen) ChosenLines(p, lines, warn, danger, buttons);
         }
-        return new(p.Disk, width, new()
+        return new(p.Disk, new()
         {
             Title = p.IsFile ? $"{Path.GetFileName(p.Source)}   {Words.Size(p.Disk.Size)}" : "", Badge = p.IsFile ? "IMG" : "", KindLine = p.IsFile ? "Image file" : "", IdLine = !p.IsFile, Lines = lines, Warn = warn, Danger = danger, Why = why,
             Chosen = chosen, Buttons = buttons, Click = Busy ? null : () => Choose(p.Disk.Number), StripPaint = p.IsFile ? ImageStrip : null,
         });
     }
 
-    private static void ImageStrip(Control c, Graphics g)
+    private static void ImageStrip(DrawingContext g, Drawn on)
     {
-        Make.Fill(g, Theme.SlateDark, 0, 0, c.Width, c.Height);
-        using var font = new Font("Calibri", 9);
-        TextRenderer.DrawText(g, "No partitions that can be read", font, new Rectangle(4, 0, c.Width - 8, c.Height), Theme.TextDim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+        g.DrawRectangle(Theme.SlateDark, null, new(on.RenderSize));
+        g.Write("No partitions that can be read", Theme.Credit, new(6, 0, Math.Max(0, on.ActualWidth - 12), on.ActualHeight), Theme.TextDim, on);
     }
 
-    private void ChosenLines(SalvagePatient p, List<string> lines, List<string> warn, List<string> danger, List<Control> buttons)
+    private void ChosenLines(SalvagePatient p, List<string> lines, List<string> warn, List<string> danger, List<LookButton> buttons)
     {
         var (level, health) = p.HealthSaid;
         if (level == "warn")
@@ -334,8 +274,8 @@ internal sealed class SalvageForm : ToolForm, IPictures
             else
             {
                 warn.Add("This disk may be failing. A scan reads the whole disk, and a failing disk can stop working at any read. Copy it to another disk first, then scan the copy.");
-                buttons.Add(MakeButton("Copy it first", "copy", OpenEffigi, on: !Busy));
-                buttons.Add(MakeButton("Scan it anyway", "play", () => { anyHealth = true; Draw(); }, Theme.Warn, !Busy));
+                buttons.Add(Make.Button("Copy it first", "copyfile", OpenEffigi, on: !Busy));
+                buttons.Add(Make.Button("Scan it anyway", "play", () => { anyHealth = true; Draw(); }, Theme.Warn, !Busy));
             }
         }
         else lines.Add(string.Join(' ', health));
@@ -348,153 +288,148 @@ internal sealed class SalvageForm : ToolForm, IPictures
         warn.Add(probe.Main is { Fs: { Length: > 0 } fs } && fs != "empty" ? $"This is {fs}. This tool reads NTFS only." : "No NTFS found on this disk. This tool reads NTFS only.");
         lines.Add("PhotoRec (step 5) finds pictures and documents by their content, without names or folders. If the disk was NTFS before it was formatted, a scan may still find the old files.");
         if (anyFileSystem) return;
-        buttons.Add(MakeButton("Try PhotoRec", "carve", StartPhotoRec, on: !Busy && tools.PhotoRec.Length > 0));
-        buttons.Add(MakeButton("Scan it anyway (it was NTFS before)", "play", () => { anyFileSystem = true; Draw(); }, on: !Busy));
+        buttons.Add(Make.Button("Try PhotoRec", "carve", StartPhotoRec, on: !Busy && tools.PhotoRec.Length > 0));
+        buttons.Add(Make.Button("Scan it anyway (it was NTFS before)", "play", () => { anyFileSystem = true; Draw(); }, on: !Busy));
     }
 
-    private SalvageRow Dim(string icon, string text) => new(icon, text, CardWidth - 28, Theme.TextDim);
+    private static Row Dim(string icon, string text) => new(icon, text, Theme.TextDim);
 
-    private SalvageCard ScanCard(SalvagePatient p)
+    private Card ScanCard(SalvagePatient p)
     {
-        var (w, gate) = (CardWidth - 28, Gate);
-        var c = new SalvageCard("2  Scan: look for the old files (reads only)", "search", CardWidth, gate.Length > 0 && tree is null);
-        SalvageRow Row(string icon, string text, bool bold = false) => new(icon, text, w, bold: bold);
-        RoundButton Scan(string text, string icon) => MakeButton(text, icon, () => StartScan(false), on: gate.Length == 0 && !Busy);
+        var gate = Gate;
+        var c = new Card("find", "2  Scan: look for the old files (reads only)", gate.Length > 0 && tree is null);
+        LookButton Scan(string text, string icon) => Make.Button(text, icon, () => StartScan(false), on: gate.Length == 0 && !Busy);
         if (step == Step.Scanning)
         {
             var rebuild = job?.Mode == "tree";
-            if (!rebuild) c.Controls.Add(bar = new(status?.Pct ?? 0, w));
-            c.Controls.Add(progress = Row("clock", ProgressText()));
+            if (!rebuild) c.Add(bar = new Bar((status?.Pct ?? 0) / 100));
+            c.Add(progress = new Row("clock", ProgressText()));
             badDrawn = status?.BadBlocks ?? 0;
-            if (badDrawn > 0) c.Controls.Add(new SalvageRow("warn", $"{badDrawn} blocks could not be read (they count as empty). The disk is failing: stop and copy it first if you can.", w, Theme.Warn));
-            c.Controls.Add(rebuild ? Dim("info", "Rebuilding the file list from the saved scan. The disk is not read again.")
+            if (badDrawn > 0) c.Add(new Row("warn", $"{badDrawn} blocks could not be read (they count as empty). The disk is failing: stop and copy it first if you can.", Theme.Warn));
+            c.Add(rebuild ? Dim("info", "Rebuilding the file list from the saved scan. The disk is not read again.")
                 : Dim("save", $"Saved on {(stick.Length > 0 || storage.IsTest || Pc.IsPe ? "the stick" : "this PC")} as it goes: if the PC stops, pick this disk again and the scan goes on from there."));
-            c.Controls.Add(ButtonRow(MakeButton("Stop (keeps what was read)", "stop", StopJob, Theme.Bad)));
+            c.Buttons(Make.Button("Stop (keeps what was read)", "stop", StopJob, Theme.Bad));
         }
         else if (tree is not null)
         {
-            c.Controls.Add(new SalvageRow("ok", found is { } r ? $"Found {r.Files} files in {r.Partitions} NTFS partition(s){(r.Seconds is > 0 and { } s ? ", in " + SalvageJob.Duration(s) : "")}." : "Scan finished.", w, Theme.Good));
-            c.Controls.Add(ButtonRow(MakeButton("Scan again", "refresh", () => StartScan(false), on: !Busy)));
+            c.Add(new Row("ok", found is { } r ? $"Found {r.Files} files in {r.Partitions} NTFS partition(s){(r.Seconds is > 0 and { } s ? ", in " + SalvageJob.Duration(s) : "")}." : "Scan finished.", Theme.Good));
+            c.Buttons(Make.Button("Scan again", "refresh", () => StartScan(false), on: !Busy));
         }
         else if ((sample ?? (Busy ? null : p.Saved(ScanDir))) is { } saved)
         {
             if (!saved.Done)
             {
-                c.Controls.Add(Row("save", $"A scan of this disk was stopped at {saved.Pct.ToString("0.#", inv)} % (saved {saved.When}).", bold: true));
-                c.Controls.Add(ButtonRow(MakeButton("Go on from there", "play", () => StartScan(true), on: gate.Length == 0), Scan("Start again", "refresh")));
-                c.Controls.Add(Dim("info", "Start again deletes this saved scan and reads the disk from the beginning."));
+                c.Add(new Row("save", $"A scan of this disk was stopped at {saved.Pct.ToString("0.#", inv)} % (saved {saved.When}).", bold: true));
+                c.Buttons(Make.Button("Go on from there", "play", () => StartScan(true), on: gate.Length == 0), Scan("Start again", "refresh"));
+                c.Add(Dim("info", "Start again deletes this saved scan and reads the disk from the beginning."));
             }
             else
             {
-                c.Controls.Add(Row("save", $"A finished scan of this disk is saved ({saved.When}).", bold: true));
+                c.Add(new Row("save", $"A finished scan of this disk is saved ({saved.When}).", bold: true));
                 var usable = saved.HasTree && !treeBroken;
-                if (!usable) c.Controls.Add(Dim("info", "Takes about a minute; the disk is not read again."));
-                c.Controls.Add(ButtonRow(usable ? MakeButton("Show what it found", "folder", OpenSaved) : MakeButton("Rebuild the file list from the saved scan", "refresh", StartRebuild, on: gate.Length == 0), Scan("Scan again", "refresh")));
-                c.Controls.Add(Dim("info", "Scan again deletes this saved scan and reads the whole disk again."));
+                if (!usable) c.Add(Dim("info", "Takes about a minute; the disk is not read again."));
+                c.Buttons(usable ? Make.Button("Show what it found", "folder", OpenSaved) : Make.Button("Rebuild the file list from the saved scan", "refresh", StartRebuild, on: gate.Length == 0), Scan("Scan again", "refresh"));
+                c.Add(Dim("info", "Scan again deletes this saved scan and reads the whole disk again."));
             }
         }
         else
         {
-            c.Controls.Add(Row("info", $"Reads all {Words.Size(p.Disk.Size)} once and rebuilds the folders from what the format left. Nothing is written to the formatted disk. The time left shows once it runs."));
-            if (gate.Length > 0) c.Controls.Add(Dim("info", gate));
-            c.Controls.Add(ButtonRow(Scan("Scan the disk", "search")));
+            c.Add(new Row("info", $"Reads all {Words.Size(p.Disk.Size)} once and rebuilds the folders from what the format left. Nothing is written to the formatted disk. The time left shows once it runs."));
+            if (gate.Length > 0) c.Add(Dim("info", gate));
+            c.Buttons(Scan("Scan the disk", "find"));
         }
         return c;
     }
 
-    private SalvageCard FoundCard()
+    private Card FoundCard()
     {
-        var w = CardWidth - 28;
-        var c = new SalvageCard("3  What was found", "folder", CardWidth, tree is null);
+        var c = new Card("folder", "3  What was found", tree is null);
         if (tree is not { } t)
         {
-            c.Controls.Add(Dim("info", "The files and folders show here after the scan, all ticked."));
+            c.Add(Dim("info", "The files and folders show here after the scan, all ticked."));
             return c;
         }
-        c.Controls.Add(ButtonRow([.. new (FileKind?, string, string)[] { (null, "All", "all"), (FileKind.Pictures, "Pictures", "picture"), (FileKind.Documents, "Documents", "file"), (FileKind.Video, "Video", "video"), (FileKind.Other, "Other", "other") }.Select(f =>
+        c.Buttons([.. new (FileKind?, string, string)[] { (null, "All", "all"), (FileKind.Pictures, "Pictures", "picture"), (FileKind.Documents, "Documents", "file"), (FileKind.Video, "Video", "video"), (FileKind.Other, "Other", "other") }.Select(f =>
         {
-            var b = MakeButton($"{f.Item2}  {t.Count(f.Item1)}", f.Item3, () => Show(f.Item1));
-            if (t.Filter == f.Item1) (b.BackColor, b.Edge, b.Font) = (Theme.SlateSel, Theme.Amber, Theme.UiBold);
+            var b = Make.Button($"{f.Item2}  {t.Count(f.Item1)}", f.Item3, () => Show(f.Item1));
+            if (t.Filter == f.Item1) b.Hot = true;
             return b;
-        })]));
-        view.Width = w;
-        c.Controls.Add(view);
-        if (t.LostFolders > 0) c.Controls.Add(Dim("lost", "A \"Lost folder\" held files whose folder name the format wiped. They stay together and are restored under that name; rename it afterwards."));
-        c.Controls.Add(tickLine = new("tick", t.TickedLine, w, bold: true));
-        c.Controls.Add(ButtonRow(MakeButton("Tick all", "tick", () => TickAll(true), on: !Busy), MakeButton("Untick all", "untick", () => TickAll(false), on: !Busy), findBox, MakeButton("Find a name", "search", Find)));
-        findNote.MaximumSize = new(w, 0);
-        c.Controls.Add(findNote);
+        })]);
+        c.Add(view);
+        if (t.LostFolders > 0) c.Add(Dim("lost", "A \"Lost folder\" held files whose folder name the format wiped. They stay together and are restored under that name; rename it afterwards."));
+        c.Add(tickLine = new Row("check", t.TickedLine, bold: true));
+        c.Buttons(Make.Button("Tick all", "check", () => TickAll(true), on: !Busy), Make.Button("Untick all", "untick", () => TickAll(false), on: !Busy), findBox, Make.Button("Find a name", "find", Find));
+        c.Add(findNote);
         return c;
     }
 
-    private SalvageCard RestoreCard()
+    private Card RestoreCard()
     {
-        var w = CardWidth - 28;
-        var c = new SalvageCard("4  Restore to", "save", CardWidth, tree is null);
-        SalvageRow Red(string text, bool bold = false) => new("bad", text, w, Theme.Bad, bold: bold);
+        var c = new Card("save", "4  Restore to", tree is null);
+        Row Red(string text, bool bold = false) => new("bad", text, Theme.Bad, bold: bold);
         if (step == Step.Restoring)
         {
-            c.Controls.Add(bar = new(status?.Pct ?? 0, w));
-            c.Controls.Add(progress = new("clock", ProgressText(), w));
-            c.Controls.Add(ButtonRow(MakeButton("Stop", "stop", StopJob, Theme.Bad)));
+            c.Add(bar = new Bar((status?.Pct ?? 0) / 100));
+            c.Add(progress = new Row("clock", ProgressText()));
+            c.Buttons(Make.Button("Stop", "stop", StopJob, Theme.Bad));
             return c;
         }
         if (target.Length > 0)
         {
             var free = "";
             try { if (new DriveInfo(target[..1]) is { IsReady: true } d) free = $" ({Words.Size(d.AvailableFreeSpace)} free)"; } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
-            c.Controls.Add(new SalvageRow("folder", target + free, w, bold: true));
+            c.Add(new Row("folder", target + free, bold: true));
         }
-        else c.Controls.Add(new SalvageRow("warn", targetWhy.Length > 0 ? targetWhy : "Choose where the files go: press Change.", w, Theme.Warn));
-        c.Controls.Add(Dim("info", "Never save onto the formatted disk itself: that would overwrite the files you want back."));
-        c.Controls.Add(ButtonRow(MakeButton("Change...", "folder", PickTarget, on: !Busy)));
+        else c.Add(new Row("warn", targetWhy.Length > 0 ? targetWhy : "Choose where the files go: press Change.", Theme.Warn));
+        c.Add(Dim("info", "Never save onto the formatted disk itself: that would overwrite the files you want back."));
+        c.Buttons(Make.Button("Change...", "folder", PickTarget, on: !Busy));
         if (tree is not null)
         {
-            c.Controls.Add(ButtonRow(restoreButton = MakeButton("Restore", "save", StartRestore, height: 36, bold: true)));
+            c.Buttons(restoreButton = Make.Button("Restore", "save", StartRestore));
+            restoreButton.Hot = true;
             ShowRestoreButton();
         }
         if (restored is not { } r) return c;
         var ok = r.Restored > 0;
-        c.Controls.Add(new SalvageRow(ok ? "ok" : "bad", $"{r.Restored} {(r.Restored == 1 ? "file" : "files")} restored, {Words.Size(r.Bytes)}{(r.Stopped ? ". Stopped before the end." : ".")}", w, ok ? Theme.Good : Theme.Bad, bold: true));
+        c.Add(new Row(ok ? "ok" : "bad", $"{r.Restored} {(r.Restored == 1 ? "file" : "files")} restored, {Words.Size(r.Bytes)}{(r.Stopped ? ". Stopped before the end." : ".")}", ok ? Theme.Good : Theme.Bad, bold: true));
         if (r.Failed.Count > 0)
         {
-            c.Controls.Add(Red($"{r.Failed.Count} {(r.Failed.Count == 1 ? "file could not be restored (no empty file was left in its place):" : "files could not be restored (no empty file was left in their place):")}", bold: true));
-            foreach (var (path, why) in r.Failed.Take(8)) c.Controls.Add(Red($"{path}: {why}"));
-            if (r.Failed.Count > 8) c.Controls.Add(Red($"and {r.Failed.Count - 8} more: see the report."));
+            c.Add(Red($"{r.Failed.Count} {(r.Failed.Count == 1 ? "file could not be restored (no empty file was left in its place):" : "files could not be restored (no empty file was left in their place):")}", bold: true));
+            foreach (var (path, why) in r.Failed.Take(8)) c.Add(Red($"{path}: {why}"));
+            if (r.Failed.Count > 8) c.Add(Red($"and {r.Failed.Count - 8} more: see the report."));
         }
-        if (r.Damaged > 0) c.Controls.Add(new SalvageRow("warn", $"{r.Damaged} restored but may be damaged (parts could not be read): see the report.", w, Theme.Warn));
-        if (zeros > 0) c.Controls.Add(new SalvageRow("warn", $"{zeros} of the restored files {(zeros == 1 ? "holds" : "hold")} only zeros: the disk itself no longer has what was in {(zeros == 1 ? "it" : "them")}. An SSD clears old data soon after a format.", w, Theme.Warn));
-        if (r.Report.Length > 0) c.Controls.Add(new SalvageRow("save", "Report beside the files: " + r.Report, w));
-        c.Controls.Add(OpenRow(r.Out));
+        if (r.Damaged > 0) c.Add(new Row("warn", $"{r.Damaged} restored but may be damaged (parts could not be read): see the report.", Theme.Warn));
+        if (zeros > 0) c.Add(new Row("warn", $"{zeros} of the restored files {(zeros == 1 ? "holds" : "hold")} only zeros: the disk itself no longer has what was in {(zeros == 1 ? "it" : "them")}. An SSD clears old data soon after a format.", Theme.Warn));
+        if (r.Report.Length > 0) c.Add(new Row("save", "Report beside the files: " + r.Report));
+        c.Add(OpenRow(r.Out));
         return c;
     }
 
-    private FlowLayoutPanel OpenRow(string folder) => ButtonRow(MakeButton(Pc.IsPe || storage.IsTest ? "Open in Dossier" : "Open the folder", "folder", () => OpenFolder(folder)));
+    private WrapPanel OpenRow(string folder) => Make.Flow(Make.Button(Pc.IsPe || storage.IsTest ? "Open in Dossier" : "Open the folder", "folder", () => OpenFolder(folder)));
 
-    private SalvageCard PhotoRecCard()
+    private Card PhotoRecCard()
     {
-        var w = CardWidth - 28;
-        var c = new SalvageCard("5  Second try: PhotoRec", "carve", CardWidth);
+        var c = new Card("carve", "5  Second try: PhotoRec");
         if (step == Step.PhotoRec)
         {
-            c.Controls.Add(progress = new("clock", ProgressText(), w));
-            if (photoRec!.Progress() is { } at) c.Controls.Add(bar = new(at.Pct, w));
-            c.Controls.Add(ButtonRow(MakeButton("Stop PhotoRec", "stop", () => StopPhotoRec(), Theme.Bad)));
+            c.Add(progress = new Row("clock", ProgressText()));
+            if (photoRec!.Progress() is { } at) c.Add(bar = new Bar((at.Pct) / 100));
+            c.Buttons(Make.Button("Stop PhotoRec", "stop", () => StopPhotoRec(), Theme.Bad));
             return c;
         }
-        c.Controls.Add(new SalvageRow("info", "Second try for missing files. PhotoRec recognises file types by their content and saves them without names or folders.", w));
-        if (carved is { Error.Length: > 0 } failed) c.Controls.Add(new SalvageRow("bad", failed.Error, w, Theme.Bad));
+        c.Add(new Row("info", "Second try for missing files. PhotoRec recognises file types by their content and saves them without names or folders."));
+        if (carved is { Error.Length: > 0 } failed) c.Add(new Row("bad", failed.Error, Theme.Bad));
         if (carved is { } r && (r.Error.Length == 0 || r.Total > 0))
         {
-            c.Controls.Add(new SalvageRow(r.Total > 0 ? "ok" : "bad", $"PhotoRec found {r.Total} files, {Words.Size(r.Bytes)}{(r is { Stopped: true, Full: false } ? " (stopped before the end)" : "")}.", w, r.Total > 0 ? Theme.Good : Theme.Bad, bold: true));
-            if (r.Full) c.Controls.Add(new SalvageRow("warn", "The place the files go is full, so PhotoRec stopped before the end. The files found so far are saved.", w, Theme.Bad));
-            c.Controls.Add(new SalvageRow("picture", $"Pictures {r.Kinds[FileKind.Pictures]},  documents {r.Kinds[FileKind.Documents]},  video {r.Kinds[FileKind.Video]},  other {r.Kinds[FileKind.Other]}", w));
-            c.Controls.Add(new SalvageRow("folder", r.Out, w));
-            c.Controls.Add(OpenRow(r.Out));
+            c.Add(new Row(r.Total > 0 ? "ok" : "bad", $"PhotoRec found {r.Total} files, {Words.Size(r.Bytes)}{(r is { Stopped: true, Full: false } ? " (stopped before the end)" : "")}.", r.Total > 0 ? Theme.Good : Theme.Bad, bold: true));
+            if (r.Full) c.Add(new Row("warn", "The place the files go is full, so PhotoRec stopped before the end. The files found so far are saved.", Theme.Bad));
+            c.Add(new Row("picture", $"Pictures {r.Kinds[FileKind.Pictures]},  documents {r.Kinds[FileKind.Documents]},  video {r.Kinds[FileKind.Video]},  other {r.Kinds[FileKind.Other]}"));
+            c.Add(new Row("folder", r.Out));
+            c.Add(OpenRow(r.Out));
         }
         var here = tools.PhotoRec.Length > 0;
-        if (!here) c.Controls.Add(Dim("info", SalvageTools.NoPhotoRec));
-        c.Controls.Add(ButtonRow(MakeButton("Try PhotoRec for the rest", "carve", StartPhotoRec, on: !Busy && here && Probed is { Error: "", Main: not null })));
+        if (!here) c.Add(Dim("info", SalvageTools.NoPhotoRec));
+        c.Buttons(Make.Button("Try PhotoRec for the rest", "carve", StartPhotoRec, on: !Busy && here && Probed is { Error: "", Main: not null }));
         return c;
     }
 
@@ -522,59 +457,37 @@ internal sealed class SalvageForm : ToolForm, IPictures
 
     private void ShowTree()
     {
-        muted = true;
-        view.BeginUpdate();
-        view.Nodes.Clear();
-        if (tree is not null) AddKids(view.Nodes, tree.Root);
-        if (view.Nodes.Count <= 3) foreach (TreeNode n in view.Nodes) n.Expand();
-        view.EndUpdate();
-        muted = false;
+        view.Items.Clear();
+        if (tree is null) return;
+        AddKids(view.Items, tree.Root);
+        if (view.Items.Count <= 3) foreach (SalvageItem n in view.Items) n.IsExpanded = true;
     }
 
-    private void AddKids(TreeNodeCollection to, SalvageNode of)
+    private void AddKids(ItemCollection to, SalvageNode of)
     {
-        foreach (var k in tree!.ShownKids(of))
-        {
-            var t = new TreeNode(tree.Text(k)) { Tag = k, Checked = tree.Checked(k) };
-            if (k.IsDir) t.Nodes.Add("...");
-            to.Add(t);
-        }
+        to.Clear();
+        foreach (var k in tree!.ShownKids(of)) to.Add(new SalvageItem(tree, k, Ticked));
     }
 
-    private void DrawNode(object? sender, DrawTreeNodeEventArgs e)
+    private void Ticked(SalvageNode n, bool on)
     {
-        if (e.Node?.Tag is not SalvageNode n || tree is null) { e.DrawDefault = true; return; }
-        var (g, r, w) = (e.Graphics, e.Bounds, view.ClientSize.Width);
-        if (r.Width <= 0) return;
-        Make.Fill(g, e.State.HasFlag(TreeNodeStates.Selected) ? Theme.SlateSel : Theme.SlateDark, r.X, r.Y, w - r.X, r.Height);
-        var icon = n.Flags == "P" ? "disk" : n.IsLost ? "lost" : n.IsDir ? "folder" : n.Kind switch { FileKind.Pictures => "picture", FileKind.Documents => "file", FileKind.Video => "video", _ => "other" };
-        g.DrawImage(SalvageIcons.Get(icon, n.NameOnly ? Theme.Bad : n.IsDir ? Theme.Amber : Theme.TextDim), r.X + 1, r.Y + 3);
-        void Text(string text, int x, int width, Color colour, TextFormatFlags flags) => TextRenderer.DrawText(g, text, Theme.Ui, new Rectangle(x, r.Y, width, r.Height), colour, flags | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        Text(e.Node.Text, r.X + 20, Math.Max(40, w - r.X - 250), n.NameOnly ? Theme.Bad : n.IsLost ? Theme.Gold : Theme.Text, TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-        Text(Words.Size(tree.Bytes(n)), w - 235, 85, Theme.TextDim, TextFormatFlags.Right);
-        if (n.Time.Length > 0) Text(n.Time, w - 140, 136, Theme.TextDim, TextFormatFlags.Left);
-    }
-
-    private void TickAll(bool on)
-    {
-        tree!.Tick(tree.Root, on);
+        tree!.Tick(n, on);
         TicksChanged();
     }
 
+    private void TickAll(bool on) => Ticked(tree!.Root, on);
+
     private void TicksChanged()
     {
-        void Look(TreeNodeCollection all)
+        static void Again(ItemCollection all)
         {
-            foreach (TreeNode t in all)
+            foreach (var t in all.OfType<SalvageItem>())
             {
-                if (t.Tag is not SalvageNode n) continue;
-                if (t.Checked != tree!.Checked(n)) t.Checked = !t.Checked;
-                Look(t.Nodes);
+                t.Tick();
+                Again(t.Items);
             }
         }
-        muted = true;
-        Look(view.Nodes);
-        muted = false;
+        Again(view.Items);
         if (tickLine is not null) tickLine.Said = tree!.TickedLine;
         ShowRestoreButton();
     }
@@ -585,8 +498,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
         var n = tree.Ticked;
         var to = target.Length > 60 ? target[..2] + @"\...\" + Path.GetFileName(target) : target;
         b.Text = target.Length == 0 ? "Restore the ticked files" : n == 0 ? "Nothing is ticked in 3" : $"Restore {n} file{(n == 1 ? "" : "s")} to {to}";
-        b.Width = TextRenderer.MeasureText(b.Text, Theme.UiBold).Width + 56;
-        b.Enabled = !Busy && target.Length > 0 && n > 0;
+        b.IsEnabled = !Busy && target.Length > 0 && n > 0;
     }
 
     private void Find()
@@ -603,20 +515,21 @@ internal sealed class SalvageForm : ToolForm, IPictures
         if (hit is null) { findNote.Text = $"No file with \"{q}\" in its name."; return; }
         var chain = new Stack<SalvageNode>();
         for (var a = hit; a.Parent is not null; a = a.Parent) chain.Push(a);
-        var (nodes, last) = (view.Nodes, (TreeNode?)null);
+        var (nodes, last) = (view.Items, (SalvageItem?)null);
         foreach (var step in chain)
         {
-            if (nodes.Cast<TreeNode>().FirstOrDefault(t => t.Tag == step) is not { } t) break;
+            if (nodes.OfType<SalvageItem>().FirstOrDefault(t => t.Node == step) is not { } t) break;
             last = t;
             if (step == hit) break;
-            t.Expand();
-            nodes = t.Nodes;
+            t.IsExpanded = true;
+            nodes = t.Items;
         }
         if (last is not null)
         {
-            view.SelectedNode = last;
-            last.EnsureVisible();
-            view.Focus();
+            last.IsSelected = true;
+            view.UpdateLayout();
+            last.BringIntoView();
+            last.Focus();
         }
         findNote.Text = $"Found: {hit.Name}  (Find again for the next one)";
     }
@@ -638,7 +551,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
     private void DropTree()
     {
         (tree, restored) = (null, null);
-        view.Nodes.Clear();
+        view.Items.Clear();
     }
 
     private void StartScan(bool resume)
@@ -769,7 +682,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
         // Only what changed: a page built again under the mouse would lose its clicks.
         if (progress is null || status?.BadBlocks > badDrawn && step == Step.Scanning || step == Step.PhotoRec && bar is null && photoRec!.Progress() is not null) { Draw(); return; }
         progress.Said = ProgressText();
-        if (bar is not null) bar.Percent = step == Step.PhotoRec ? photoRec!.Progress()?.Pct ?? 0 : status?.Pct ?? 0;
+        if (bar is not null) bar.Show((step == Step.PhotoRec ? photoRec!.Progress()?.Pct ?? 0 : status?.Pct ?? 0) / 100);
     }
 
     private void Ended(SalvageJob j, WorkerStatus s)
@@ -804,7 +717,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
     private async void CountZeros(RestoreResult r)
     {
         var n = await Task.Run(() => RestoreResult.Zeros(r.Out));
-        if (n == 0 || IsDisposed || restored != r) return;
+        if (n == 0 || gone || restored != r) return;
         zeros = n;
         Draw();
     }
@@ -874,18 +787,19 @@ internal sealed class SalvageForm : ToolForm, IPictures
         notes = [];
     }
 
-    private void Closing_(object? sender, FormClosingEventArgs e)
+    protected override bool MayClose(bool windowsEnds)
     {
-        if (OffScreen || !Busy) return;
+        if (OffScreen || !Busy) return true;
         var ask = step switch
         {
             Step.Scanning => "A scan is running. Stop it and close? What it has read is saved, and you can carry on next time.",
             Step.Restoring => "Restoring is running. Stop it and close? Files already restored stay.",
             _ => "PhotoRec is running. Stop it and close? Files already found stay.",
         };
-        if (!Ask.Confirm(this, Name_, [ask], ok: "Stop and close", cancelDefault: true)) { e.Cancel = true; return; }
+        if (!Ask.Confirm(this, Name_, [ask], ok: "Stop and close", cancelDefault: true)) return false;
         timer.Stop();
         if (step == Step.PhotoRec) StopPhotoRec(photoRec is { Patched: false }); else StopJob();
+        return true;
     }
 
     // ---------------------------------------------------------------- pictures
@@ -915,7 +829,7 @@ internal sealed class SalvageForm : ToolForm, IPictures
                 case "filtered":
                     tree!.Filter = FileKind.Pictures;
                     ShowTree();
-                    foreach (TreeNode t in view.Nodes) t.Expand();
+                    foreach (SalvageItem t in view.Items) t.IsExpanded = true;
                     break;
                 case "restoring": (step, status) = (Step.Restoring, new("running", "restore", 63, Message: @"351 of 559 files: Photos\Holiday 2025\IMG_1004.jpg")); break;
                 case "restored": restored = new(559, 93068918, false, target, Path.Combine(target, "recovery-report.txt"), [(@"Lost folder 7\compressed-notes.txt", "NTFS-compressed (Ianitor cannot unpack these files yet)")], 0); break;
@@ -924,9 +838,9 @@ internal sealed class SalvageForm : ToolForm, IPictures
             }
         }
         Draw();
-        await Task.Delay(100);
+        Settle();
         var card = state switch { "found" or "filtered" => 1, "restoring" or "restored" => 2, "photorec" or "photorecdone" => 3, _ => -1 };
-        if (card >= 0 && list.Controls.OfType<SalvageCard>().ElementAtOrDefault(card) is { } c) page.Root.AutoScrollPosition = new(0, Math.Max(0, list.Top + c.Top - 10));
+        if (card >= 0 && list.Children.OfType<Card>().ElementAtOrDefault(card) is { } c) page.Root.ScrollToVerticalOffset(c.TranslatePoint(new(), page.Items).Y);
         await Task.Delay(100);
     }
 }
