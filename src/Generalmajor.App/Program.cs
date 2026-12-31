@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using Generalmajor.Engine;
+using Roda.Common;
 
 namespace Generalmajor.App;
 
@@ -70,6 +71,11 @@ internal static class Program
         };
         try { window = Tools.Make(launch); }
         catch (Exception e) when (ToolWindow.OffScreen) { File.WriteAllText(launch.Render + ".error.txt", e.ToString()); return 1; }
+        if (!ToolWindow.OffScreen)
+        {
+            RodaErrors.Catch(app, "Generalmajor");   // for what the window's own red bar cannot show
+            WindowPlace.Remember(window, "Generalmajor", window.GetType().Name);
+        }
         app.SessionEnding += (_, e) => e.Cancel = !window.WindowsEnds();
         if (ToolWindow.OffScreen) window.ContentRendered += async (_, _) => { await Draw(window, launch); window.Close(); };
         return app.Run(window);
