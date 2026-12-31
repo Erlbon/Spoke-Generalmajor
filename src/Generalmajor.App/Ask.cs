@@ -175,7 +175,7 @@ internal static class Ask
         void Rename(TreeViewItem item)
         {
             var old = (string)item.Tag;
-            var name = new TextBox { Text = Path.GetFileName(old), MinWidth = 160, Margin = new(6, 0, 0, 0), Padding = new(2, 0, 2, 0) };
+            var name = new TextBox { Text = Path.GetFileName(old), MinWidth = 160, MinHeight = 0, Margin = new(6, 0, 0, 0), Padding = new(2, 0, 2, 0) };
             item.Header = Named("folder", name);
             var open = true;
             void Done(bool keep)

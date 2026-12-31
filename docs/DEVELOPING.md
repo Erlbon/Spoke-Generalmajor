@@ -99,5 +99,5 @@ To make a release:
 
 ## The window's look
 
-WPF windows with Roda's look: buttons, borders, scroll bar and typefaces come from the submodule `Roda-Look`. What the pages
+WPF windows with Roda's look: buttons, fields, borders, scroll bar and typefaces come from the submodule `Roda-Look`. What the pages
 say and ask is Ianitor's. The colours follow the theme picked in Roda; without Roda they follow Windows' light or dark.
