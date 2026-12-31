@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Generalmajor.Engine;
+using Roda.Common;
 
 namespace Generalmajor.App;
 
@@ -429,13 +430,13 @@ internal sealed class LitmusWindow : ToolWindow, IPictures
                 return false;
             }
             // The job ends with the program, and its journal stays.
-            return MessageBox.Show(this, "The check has not ended. Stop it and close the window?\r\n\r\nIf it was writing test blocks, files on the drive can be damaged until the saved blocks are put back. The blocks are saved in " + Path.GetDirectoryName(JournalFile(chosen!)) + ". Do not use the drive before that: open Litmus again, choose this drive and press Put the saved blocks back.",
-                Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+            return RodaQuestion.Ask(this, "The check has not ended. Stop it and close the window?\r\n\r\nIf it was writing test blocks, files on the drive can be damaged until the saved blocks are put back. The blocks are saved in " + Path.GetDirectoryName(JournalFile(chosen!)) + ". Do not use the drive before that: open Litmus again, choose this drive and press Put the saved blocks back.",
+                Title, "Stop and close", safe: true, sign: RodaQuestion.Warning) == true;
         }
         if (step == Step.Filling)
         {
             // Stopped, the job goes on unseen until its test files are gone.
-            if (MessageBox.Show(this, "A fill test is running. Stop it and remove the test files?", Title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
+            if (RodaQuestion.Ask(this, "A fill test is running. Stop it and remove the test files?", Title, "Stop and remove") != true) return false;
             job?.Stop();
         }
         return true;

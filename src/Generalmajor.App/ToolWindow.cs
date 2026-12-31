@@ -25,8 +25,9 @@ internal class ToolWindow : Window
     public ToolWindow(string title, double width, double height, string icon = "Generalmajor")
     {
         var room = SystemParameters.WorkArea;
-        (Title, Width, Height, MinWidth, MinHeight) = (title, Math.Min(width + 16, room.Width - 16), Math.Min(height + 39, room.Height - 16), 420, 320);
+        (Title, Width, Height, MinWidth, MinHeight) = (title, Math.Min(width + 2, room.Width - 16), Math.Min(height + 40, room.Height - 16), 420, 320);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        SetResourceReference(StyleProperty, "RodaWindow");
         Theme.Ui.On(this);
         using (var s = typeof(ToolWindow).Assembly.GetManifestResourceStream(icon + ".ico")!) Icon = BitmapFrame.Create(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
 

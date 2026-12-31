@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Generalmajor.Engine;
+using Roda.Common;
 
 namespace Generalmajor.App;
 
@@ -82,10 +83,10 @@ internal sealed class TestDiskWindow : ToolWindow, IPictures, ITdAsk
         if (OffScreen) { td.Close(); return true; }
         if (td.Writing)
         {
-            MessageBox.Show(this, "TestDisk is writing to the disk. Wait until it has finished, then close.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            RodaQuestion.Tell(this, "TestDisk is writing to the disk. Wait until it has finished, then close.", Title);
             return false;
         }
-        if (MessageBox.Show(this, "A search is running. Stop it and close?", Title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
+        if (RodaQuestion.Ask(this, "A search is running. Stop it and close?", Title, "Stop and close") != true) return false;
         // The answer took time: it may have gone on to a write.
         if (td.Writing) return false;
         td.Close();
@@ -135,9 +136,9 @@ internal sealed class TestDiskWindow : ToolWindow, IPictures, ITdAsk
 
     // ---------------------------------------------------------------- the questions
 
-    bool ITdAsk.Go(string question) => !OffScreen && MessageBox.Show(this, question, Title, MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+    bool ITdAsk.Go(string question) => !OffScreen && RodaQuestion.Ask(this, question, Title, "OK", safe: true) == true;
 
-    bool ITdAsk.WithoutBackup(string question) => !OffScreen && MessageBox.Show(this, question, Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+    bool ITdAsk.WithoutBackup(string question) => !OffScreen && RodaQuestion.Ask(this, question, Title, "Continue", safe: true, sign: RodaQuestion.Warning) == true;
 
     string ITdAsk.BackupFolder() => Ask.Folder(this, "Where should the partition-table backup go?", "No IanitorPE stick found. Pick a folder on a disk that is not the one being changed.") ?? "";
 

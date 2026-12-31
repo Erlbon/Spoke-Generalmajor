@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Generalmajor.Engine;
+using Roda.Common;
 using static Generalmajor.App.EffigiLook;
 using Path = System.IO.Path;
 
@@ -677,8 +678,8 @@ internal sealed partial class EffigiWindow : ToolWindow, IPictures
             w.Join(TimeSpan.FromSeconds(15));
             return true;
         }
-        if (!closeAsked && MessageBox.Show(this, IsConvert ? "A convert is running. Stop it and close the window?\r\n\r\nThe half file is deleted. The source file is not changed."
-            : "A copy is running. Stop it and close the window?\r\n\r\nWhat is already copied is kept, but the copy cannot be used yet. To go on, open Effigi again and choose the same From and To.", "Effigi", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+        if (!closeAsked && RodaQuestion.Ask(this, IsConvert ? "A convert is running. Stop it and close the window?\r\n\r\nThe half file is deleted. The source file is not changed."
+            : "A copy is running. Stop it and close the window?\r\n\r\nWhat is already copied is kept, but the copy cannot be used yet. To go on, open Effigi again and choose the same From and To.", "Effigi", "Stop and close", safe: true) == true)
         {
             closeAsked = true;
             StopJob();
@@ -725,7 +726,7 @@ internal sealed partial class EffigiWindow : ToolWindow, IPictures
             }
             // Never a second one beside it, on the failing original.
             var on = old is { ImageFile: "" } o ? " on disk " + o.Number : "";
-            if (MessageBox.Show(this, $"{name} is still open{on}. Close it and open it on the copy{(disk >= 0 ? $" (disk {disk})" : "")}?", "Effigi", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            if (RodaQuestion.Ask(this, $"{name} is still open{on}. Close it and open it on the copy{(disk >= 0 ? $" (disk {disk})" : "")}?", "Effigi", "Close and open it") != true)
             {
                 SetForegroundWindow(open.MainWindowHandle);
                 Say($"{name} is still open on the original disk. Choose disk {disk}, the copy, there, or close it and press the button again.", true);
