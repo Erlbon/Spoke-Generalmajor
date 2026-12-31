@@ -125,8 +125,10 @@ internal static class Theme
         to["MenuHeaderButtonRaised"] = P.Raised;
         to["MenuHeaderButtonSunken"] = P.Sunken;
         to["TextFace"] = RodaFonts.Text;
-        to["FieldBack"] = SlateDark;
-        to["FieldChosen"] = SlateSel;
+        to["SettingsTextBoxBackground"] = IsLight ? Brushes.White : SlateDark;
+        to["RodaBarHoverLine"] = LineSoft;
+        to["RodaBarPanel"] = Slate;
+        to["RodaListChosen"] = SlateSel;
         to["PopupBack"] = SlateRise;
     }
 
