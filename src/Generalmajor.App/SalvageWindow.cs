@@ -111,7 +111,7 @@ internal sealed class SalvageWindow : ToolWindow, IPictures
     private string Gate => cur is not { } p ? "This disk cannot be the formatted disk." : p.Gate(tools.Engine, Probed, anyHealth, anyFileSystem) is { Length: > 0 } no ? no : probing ? "Reading what is on the disk..." : "";
 
     /// <summary>On the stick, so that it outlives a restart.</summary>
-    private string ScanDir => storage.IsTest || stick.Length == 0 && Pc.IsPe ? Path.Combine(work, "scans") : stick.Length > 0 ? stick + @":\ianitorpe\recovered\scans" : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Spoke-Generalmajor", "scans");
+    private string ScanDir => storage.IsTest || stick.Length == 0 && Pc.IsPe ? Path.Combine(work, "scans") : stick.Length > 0 ? stick + @":\ianitorpe\recovered\scans" : Path.Combine(Pc.OwnFolder, "scans");
 
     private string RecoveredRoot => storage.IsTest ? launch.Value("--target") is { Length: > 0 } t ? t : Path.Combine(work, "recovered") : stick.Length > 0 ? stick + @":\ianitorpe\recovered" : "";
 
