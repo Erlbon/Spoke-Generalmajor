@@ -45,6 +45,9 @@ internal static class SpaceLook
 
     public static SolidColorBrush Tint(SolidColorBrush c, double white) => Theme.Mix(c, Brushes.White, white);
 
+    /// <summary>A file's or folder's name as it is; only "Small files" is the program's own.</summary>
+    public static string Shown(string text, SpaceNode n) => n.IsLump ? text.Replace(n.ShowName, RodaLanguage.Text(n.ShowName)) : text;
+
     public static string Tip(SpaceNode n)
     {
         var (size, files) = (Words.Size(n.Size), n.Files.ToString("N0", CultureInfo.InvariantCulture));
@@ -95,7 +98,7 @@ internal sealed class SpaceMap(DiskSpaceWindow form) : SpaceView
         var items = form.Done ? form.Now.Items() : [];
         if (items.Count == 0)
         {
-            g.Write(form.Done ? form.Nothing : form.Message, Theme.Ui, new(RenderSize), Theme.TextDim, this, TextAlignment.Center, wrap: true);
+            g.Write(RodaLanguage.Text(form.Done ? form.Nothing : form.Message), Theme.Ui, new(RenderSize), Theme.TextDim, this, TextAlignment.Center, wrap: true);
             return;
         }
         var blocks = Treemap.Layout(items.Select(n => n.Size).ToList(), 0, 0, (float)ActualWidth, (float)ActualHeight);
@@ -127,7 +130,7 @@ internal sealed class SpaceMap(DiskSpaceWindow form) : SpaceView
         }
         hits.Add((r, n.ChainEnd, depth));
         if (r.Width < 34 || r.Height < 18) return;
-        var (name, size) = (n.ChainName, Words.Size(n.Size));
+        var (name, size) = (SpaceLook.Shown(n.ChainName, n), Words.Size(n.Size));
         var low = r.Height < 40;
         g.Write(low ? name + "  " + size : name, SpaceLook.Bold, new(r.X + 6, r.Y + 2, r.Width - 10, low ? r.Height - 4 : 18), SpaceLook.Ink, this);
         if (!low) g.Write(size, Theme.Small, new(r.X + 6, r.Y + 20, r.Width - 10, 16), SpaceLook.Ink, this);
@@ -166,12 +169,12 @@ internal sealed class SpaceSide(DiskSpaceWindow form) : SpaceView
         {
             const double W = 124;
             var b = new Rect(Math.Max(0, width - W), y, W - 1, RowHeight - 3);
-            Row(pick.Title, "", Theme.TextDim, room: W + 4);
+            Row(RodaLanguage.Text(pick.Title), "", Theme.TextDim, room: W + 4);
             g.DrawGeometry(Theme.SlateRise, new(Theme.Line, 1), DecoGeometry.Chamfer(b, new(4), new(0.5)));
             g.DrawImage(Icons.Get("back"), new(b.X + 6, b.Y + 3, 15, 15));
-            g.Write("Back to the list", Theme.Small, new(b.X + 26, b.Y, b.Width - 28, b.Height), Theme.Text, this);
+            g.Write(RodaLanguage.Text("Back to the list"), Theme.Small, new(b.X + 26, b.Y, b.Width - 28, b.Height), Theme.Text, this);
             rows.Add((b, "Back to the biggest folders and the file types", () => form.SetPick(null)));
-            if (pick.Nodes.Count == 0) g.DrawText(Paint.Words(pick.Empty, Theme.Ui, Theme.TextDim, this, width, wrap: true), new(0, y + 4));
+            if (pick.Nodes.Count == 0) g.DrawText(Paint.Words(RodaLanguage.Text(pick.Empty), Theme.Ui, Theme.TextDim, this, width, wrap: true), new(0, y + 4));
             foreach (var n in pick.Nodes)
             {
                 if (y + RowHeight > ActualHeight) break;
@@ -180,18 +183,18 @@ internal sealed class SpaceSide(DiskSpaceWindow form) : SpaceView
             }
             return;
         }
-        Row("Biggest in " + form.NowName, "size", Theme.TextDim);
+        Row(RodaLanguage.Text("Biggest in " + form.NowName), RodaLanguage.Text("size"), Theme.TextDim);
         foreach (var b in form.Now.Biggest())
         {
-            var r = Row(b.Text, Words.Size(b.Node.Size), b.Node.IsFolder ? Theme.Text : Theme.TextDim);
+            var r = Row(SpaceLook.Shown(b.Text, b.Node), Words.Size(b.Node.Size), b.Node.IsFolder ? Theme.Text : Theme.TextDim);
             rows.Add((r, SpaceLook.Tip(b.Node), b.Node.IsFolder ? () => form.Go(b.Node) : null));
         }
         y += 8;
-        Row("File types", "size", Theme.TextDim);
+        Row(RodaLanguage.Text("File types"), RodaLanguage.Text("size"), Theme.TextDim);
         foreach (var t in form.Now.FileTypes())
         {
             if (form.ByKind) g.Fill(SpaceLook.Kind(t.Kind), new(1, y + 6, 11, 11));
-            var r = Row(t.Text, Words.Size(t.Size), Theme.Text, form.ByKind ? 17 : 0);
+            var r = Row(RodaLanguage.Text(t.Text), Words.Size(t.Size), Theme.Text, form.ByKind ? 17 : 0);
             // Small files were never named, so that row does nothing.
             if (t.Kind != SpaceNode.Small) rows.Add((r, "Show the biggest files of this kind under this folder", () => form.ShowKind(t.Kind)));
         }

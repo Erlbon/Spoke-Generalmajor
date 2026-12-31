@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Generalmajor.Engine;
+using Roda.Common;
 
 namespace Generalmajor.App;
 
@@ -162,12 +163,13 @@ internal sealed class DiskSpaceWindow : ToolWindow, IPictures
         var trail = walk.Trail;
         foreach (var n in trail)
         {
-            if (n == trail[^1]) { crumb.Children.Add(Make.Label(CrumbText(n), font: Theme.UiBold, colour: Theme.Amber)); break; }
-            var l = Make.Label(CrumbText(n), dim: true);
+            var l = n == trail[^1] ? Make.Label(CrumbText(n), font: Theme.UiBold, colour: Theme.Amber) : Make.Label(CrumbText(n), dim: true);
+            RodaLanguage.SetKeep(l, n.Parent is { IsTop: false });
+            crumb.Children.Add(l);
+            if (n == trail[^1]) break;
             l.Cursor = Cursors.Hand;
             l.MouseLeftButtonUp += (_, _) => Go(n);
-            l.ToolTip = "Go back to " + l.Text;
-            crumb.Children.Add(l);
+            l.ToolTip = RodaLanguage.Text("Go back to " + l.Text);
             crumb.Children.Add(Make.Label("  >  ", dim: true));
         }
 

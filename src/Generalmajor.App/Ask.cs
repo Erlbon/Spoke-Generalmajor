@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Microsoft.Win32;
+using Roda.Common;
 
 namespace Generalmajor.App;
 
@@ -137,7 +138,9 @@ internal static class Ask
         static StackPanel Named(string icon, UIElement name) => new() { Orientation = Orientation.Horizontal, Margin = new(0, 2, 4, 2), Children = { Icons.Picture(icon, size: 16), name } };
         static TreeViewItem Node(string text, string path, string icon)
         {
-            var t = new TreeViewItem { Header = Named(icon, Make.Label(text).At(6, 0, 0, 0)), Tag = path };
+            var name = Make.Label(text).At(6, 0, 0, 0);
+            RodaLanguage.SetKeep(name, icon == "folder");
+            var t = new TreeViewItem { Header = Named(icon, name), Tag = path };
             // Read when it is opened.
             t.Items.Add("...");
             return t;
@@ -193,7 +196,9 @@ internal static class Ask
                         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { msg.Text = "Could not rename it: " + x.Message; }
                     }
                 }
-                item.Header = Named("folder", Make.Label(Path.GetFileName((string)item.Tag)).At(6, 0, 0, 0));
+                var kept = Make.Label(Path.GetFileName((string)item.Tag)).At(6, 0, 0, 0);
+                RodaLanguage.SetKeep(kept, true);
+                item.Header = Named("folder", kept);
             }
             name.LostKeyboardFocus += (_, _) => Done(true);
             name.PreviewKeyDown += (_, e) =>
@@ -213,8 +218,9 @@ internal static class Ask
         make.Click += (_, _) =>
         {
             if (tree.SelectedItem is not TreeViewItem { Tag: string at } t) { msg.Text = "Choose the drive or folder where the new folder should go."; return; }
-            var p = Path.Combine(at, "New folder");
-            for (var i = 2; Directory.Exists(p); i++) p = Path.Combine(at, $"New folder ({i})");
+            var fresh = Path.Combine(at, RodaLanguage.Text("New folder"));
+            var p = fresh;
+            for (var i = 2; Directory.Exists(p); i++) p = $"{fresh} ({i})";
             try { Directory.CreateDirectory(p); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { msg.Text = "Could not make a folder there: " + x.Message; return; }
             Kids(t);
             t.IsExpanded = true;
@@ -256,14 +262,14 @@ internal static class Ask
     /// <summary>Windows' own "open". Null: cancelled.</summary>
     public static string? Open(Window? owner, string title, string filter)
     {
-        var d = new OpenFileDialog { Title = title, Filter = filter };
+        var d = new OpenFileDialog { Title = RodaLanguage.Text(title), Filter = RodaLanguage.Text(filter) };
         return d.ShowDialog(owner) == true ? d.FileName : null;
     }
 
     /// <summary>Windows' own "save as". Null: cancelled.</summary>
     public static string? SaveAs(Window? owner, string title, string name, string filter = "Text file (*.txt)|*.txt", string folder = "")
     {
-        var d = new SaveFileDialog { Title = title, Filter = filter, FileName = name, RestoreDirectory = true, InitialDirectory = folder };
+        var d = new SaveFileDialog { Title = RodaLanguage.Text(title), Filter = RodaLanguage.Text(filter), FileName = name, RestoreDirectory = true, InitialDirectory = folder };
         return d.ShowDialog(owner) == true ? d.FileName : null;
     }
 }

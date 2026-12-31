@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Generalmajor.Engine;
+using Roda.Common;
 
 namespace Generalmajor.App;
 
@@ -277,7 +278,7 @@ internal sealed class DisksPage : DockPanel
 
     private DiskCard Card(Disk d, string why)
     {
-        var flags = new[] { (d.IsSystem, "system"), (d.IsBoot, "boot") }.Where(f => f.Item1).Select(f => f.Item2).ToList();
+        var flags = new[] { (d.IsSystem, "system"), (d.IsBoot, "boot") }.Where(f => f.Item1).Select(f => RodaLanguage.Text(f.Item2)).ToList();
         var warn = new List<string> { InUse.Writing(d) };
         if (d.IsOffline) warn.Add("Offline: Windows does not use this disk until it is brought online.");
         if (d.IsReadOnly) warn.Add("Read-only: nothing can be written to it until read-only is cleared.");
@@ -402,7 +403,7 @@ internal sealed class DisksPage : DockPanel
             // The line down to the spine, and the label under it: left out when it would run into the one before.
             var mid = Math.Floor(x + w / 2);
             g.Fill(sel ? Theme.Amber : line, new(mid, trackTop + trackH, 1, spineY - trackTop - trackH));
-            var words = Paint.Words(s.Label, Theme.Credit, sel ? Theme.Amber : text, map);
+            var words = Paint.Words(RodaLanguage.Text(s.Label), Theme.Credit, sel ? Theme.Amber : text, map);
             var lx = Math.Max(0, Math.Min(mid - words.Width / 2, W - words.Width));
             if (lx <= lastRight && !sel) continue;
             g.DrawText(words, new(lx, labelY));
@@ -432,7 +433,7 @@ internal sealed class DisksPage : DockPanel
         var model = d.Model.Length > 0 ? d.Model : "(no name)";
         if (ChosenPart is { } p)
         {
-            detail.Text = $"Disk {d.Number}, partition {p.Number} ({model}):  {(p.Letter.Length > 0 ? p.Letter + ":" : "(no letter)")}  {Words.Size(p.Size)}  {p.FsText}" + (p.LabelText.Length > 0 ? $" \"{p.LabelText}\"" : "") + (p.IsActive ? "  active" : "") + (p.FreeText.Length > 0 ? $"  ({p.FreeText})" : "");
+            detail.Text = $"Disk {d.Number}, partition {p.Number} ({model}):  {(p.Letter.Length > 0 ? p.Letter + ":" : "(no letter)")}  {Words.Size(p.Size)}  {p.FsText}" + (p.LabelText.Length > 0 ? $" \"{p.LabelText}\"" : "") + (p.IsActive ? "  active" : "") + (p.FreeText.Length > 0 ? $"  ({RodaLanguage.Text(p.FreeText)})" : "");
             if (p.Foreign) ShowInfo(p.Id); else if (p.Id is { Uuid.Length: > 0 }) ShowInfo(p.Id, uuidOnly: true);
             Heading("This partition");
             PartitionActions(d, p);

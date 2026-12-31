@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
+using Roda.Common;
 
 namespace Generalmajor.App;
 
@@ -50,12 +51,12 @@ internal sealed class LinkText : TextBlock
     {
         (TextWrapping, Foreground) = (TextWrapping.Wrap, Theme.TextDim);
         Theme.Ui.On(this);
-        foreach (var part in text.Split('['))
+        foreach (var part in RodaLanguage.Text(text).Split('['))
         {
             var end = part.IndexOf(']');
             if (end >= 0)
             {
-                var (name, page) = pages.First(p => p.Name == part[..end]);
+                var (name, page) = pages.First(p => RodaLanguage.Text(p.Name) == part[..end]);
                 var link = new Hyperlink(new Run(name)) { Foreground = Theme.Amber, TextDecorations = null };
                 link.Click += (_, _) => open(page);
                 link.MouseEnter += (_, _) => link.TextDecorations = System.Windows.TextDecorations.Underline;
