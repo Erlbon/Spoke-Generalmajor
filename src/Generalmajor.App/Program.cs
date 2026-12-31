@@ -55,7 +55,7 @@ internal static class Program
         ToolWindow.OffScreen = launch.Render.Length > 0;
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         Theme.Give(app.Resources);
-        foreach (var file in new[] { "Roda-Look/Buttons", "Roda-Look/ScrollBar", "Fields" })
+        foreach (var file in new[] { "Roda-Look/Window", "Roda-Look/ScrollBar", "Fields" })
             app.Resources.MergedDictionaries.Add(new() { Source = new($"/Generalmajor;component/{file}.xaml", UriKind.Relative) });
         ToolWindow? window = null;
         app.DispatcherUnhandledException += (_, e) =>
